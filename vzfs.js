@@ -2,10 +2,33 @@ var ref = require('ref');
 var ffi = require('ffi');
 var assert = require('assert');
 var Struct = require('ref-struct');
+var fs = require('fs');
+
+var libc = ffi.Library('libc', {
+  'fdopen': [ 'pointer', [ 'int', 'string' ] ],
+  'fclose': [ 'int', [ 'pointer' ] ]
+});
 
 var libnvpair = ffi.Library('libnvpair', {
-  'dump_nvlist': [ 'void', [ 'pointer', 'int' ] ]
+  'dump_nvlist': [ 'void', [ 'pointer', 'int' ] ],
+  'nvlist_print_json': [ 'int', [ 'pointer', 'pointer' ] ]
 });
+
+function readNvListIntoJson(nvlist_ptr, data_cb) {
+  var tempFile = 'test.bin'; // TODO: make a temp file or a pipe
+  fs.open(tempFile, 'w', function (err, fd) {
+    if (err) throw err;
+    var fp = libc.fdopen(fd, 'w');
+    assert(!fp.isNull());
+    var rc = libnvpair.nvlist_print_json(fp, nvlist_ptr);
+    assert(rc == 0);
+    assert(0 == libc.fclose(fp));
+    fs.readFile(tempFile, function (err, data) {
+      if (err) data_cb(err, null);
+      else data_cb(null, JSON.parse(data));
+    });
+  });
+}
 
 var stringPtr = ref.refType(ref.types.CString); //char**
 
@@ -55,14 +78,19 @@ args.exists = 0;
 var ret = libzfs.zpool_search_import(g_zfs, args.ref());
 if (!ret.isNull())
 {
-  libnvpair.dump_nvlist(ret, 0);
+  readNvListIntoJson(ret, function (err, someJson) {
+    console.log(someJson);
+  });
+//libnvpair.dump_nvlist(ret, 0);
 }
 else
 {
   console.log('null');
 }
 
+process.on('exit', function(code) {
+  libzfs.libzfs_fini(g_zfs);
+  libzpool.kernel_fini();
+});
 
-libzfs.libzfs_fini(g_zfs);
-libzpool.kernel_fini();
 
