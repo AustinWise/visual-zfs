@@ -1,0 +1,68 @@
+var ref = require('ref');
+var ffi = require('ffi');
+var assert = require('assert');
+var Struct = require('ref-struct');
+
+var libnvpair = ffi.Library('libnvpair', {
+  'dump_nvlist': [ 'void', [ 'pointer', 'int' ] ]
+});
+
+var stringPtr = ref.refType(ref.types.CString); //char**
+
+var importargs = Struct({
+  'path': 'pointer', //TODO: figure out how to make this a char**
+  'paths': 'int',
+  'poolname': 'pointer',
+  'guid': 'uint64',
+  'cachefile': 'pointer',
+  'can_be_active': 'int',
+  'unique': 'int',
+  'exists': 'int'
+});
+var importargs_ptr = ref.refType(importargs);
+
+var libzfs = ffi.Library('libzfs', {
+  'libzfs_init': [ 'pointer', [ ] ],
+  'libzfs_fini': [ 'void', [ 'pointer' ] ],
+
+  'zpool_search_import': [ 'pointer', [ 'pointer', importargs_ptr ] ]
+});
+
+var FREAD = 0x1;
+
+var libzpool = ffi.Library('libzpool', {
+  'kernel_init': [ 'void', [ 'int' ] ],
+  'kernel_fini': [ 'void', [ ] ]
+});
+
+libzpool.kernel_init(FREAD);
+var g_zfs = libzfs.libzfs_init();
+assert(!g_zfs.isNull());
+
+//TODO: parse command line args to get the vdevs
+var poolFile = '/root/vzfs/';
+
+var args = new importargs();
+args.paths = 1;
+args.path = ref.allocCString(poolFile, 'ascii').ref();
+args.poolname = null;
+args.guid = 0;
+args.cachefile = null;
+args.can_be_active = 1;
+args.unique = 0;
+args.exists = 0;
+
+var ret = libzfs.zpool_search_import(g_zfs, args.ref());
+if (!ret.isNull())
+{
+  libnvpair.dump_nvlist(ret, 0);
+}
+else
+{
+  console.log('null');
+}
+
+
+libzfs.libzfs_fini(g_zfs);
+libzpool.kernel_fini();
+
