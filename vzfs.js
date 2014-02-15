@@ -4,9 +4,12 @@ var assert = require('assert');
 var Struct = require('ref-struct');
 var fs = require('fs');
 
+var intPtr = ref.refType('int');
+
 var libc = ffi.Library('libc', {
   'fdopen': [ 'pointer', [ 'int', 'string' ] ],
-  'fclose': [ 'int', [ 'pointer' ] ]
+  'fclose': [ 'int', [ 'pointer' ] ],
+  'pipe':   [ 'int', [ intPtr ] ]
 });
 
 var libnvpair = ffi.Library('libnvpair', {
@@ -15,21 +18,32 @@ var libnvpair = ffi.Library('libnvpair', {
 });
 
 function readNvListIntoJson(nvlist_ptr, data_cb) {
-  var tempFile = 'test.bin'; // TODO: make a temp file or a pipe
-  fs.open(tempFile, 'w', function (err, fd) {
-    if (err) {
-      data_cb(err, null);
-      return;
-    }
-    var fp = libc.fdopen(fd, 'w');
-    assert(!fp.isNull());
-    var rc = libnvpair.nvlist_print_json(fp, nvlist_ptr);
+  var fdBuf = new Buffer(ref.types.int.size * 2);
+  assert(libc.pipe(fdBuf) == 0);
+  var fdRead = ref.get(fdBuf, 0, ref.types.int);
+  var fdWrite = ref.get(fdBuf, ref.types.int.size, ref.types.int);
+
+  var fp = libc.fdopen(fdWrite, 'w');
+  assert(!fp.isNull());
+  libnvpair.nvlist_print_json.async(fp, nvlist_ptr, function (err, rc) {
+    if (err) throw err;
     assert(rc == 0);
     assert(0 == libc.fclose(fp));
-    fs.readFile(tempFile, function (err, data) {
-      if (err) data_cb(err, null);
-      else data_cb(null, JSON.parse(data));
-    });
+  });
+
+  var myJson = '';
+
+  var readStream = fs.createReadStream('', { fd: fdRead });
+  readStream.on('data', function (chunk) {
+    myJson += chunk;
+  });
+  readStream.on('end', function () {
+    try {
+      var parsedJson = JSON.parse(myJson);
+      data_cb(null, parsedJson);
+    } catch (er) {
+      data_cb(er);
+    }
   });
 }
 
