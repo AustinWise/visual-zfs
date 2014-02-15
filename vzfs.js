@@ -17,7 +17,10 @@ var libnvpair = ffi.Library('libnvpair', {
 function readNvListIntoJson(nvlist_ptr, data_cb) {
   var tempFile = 'test.bin'; // TODO: make a temp file or a pipe
   fs.open(tempFile, 'w', function (err, fd) {
-    if (err) throw err;
+    if (err) {
+      data_cb(err, null);
+      return;
+    }
     var fp = libc.fdopen(fd, 'w');
     assert(!fp.isNull());
     var rc = libnvpair.nvlist_print_json(fp, nvlist_ptr);
