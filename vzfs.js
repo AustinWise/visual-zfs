@@ -63,7 +63,7 @@ var g_zfs = libzfs.libzfs_init();
 assert(!g_zfs.isNull());
 
 //TODO: parse command line args to get the vdevs
-var poolFile = '/root/vzfs/';
+var poolFile = process.cwd();
 
 var args = new importargs();
 args.paths = 1;
