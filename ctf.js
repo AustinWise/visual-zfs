@@ -139,28 +139,34 @@ function get_lname(fp, id_t)
   return lnameBuffer.toString('utf8', 0, size);
 }
 
-var rc = new Buffer(ref.types.int.size);
-var fp = libctf.ctf_open('/usr/lib/libzpool.so', rc);
-
-if (fp.isNull())
-{
-  console.log('failed to open: ' + ref.get(rc, 0, ref.types.int));
-}
-else
-{
-  console.log('test: ', get_lname(fp, 6));
-  var myTypeVisitor = ffi.Callback('int', [ctf_id_t, void_p], function (id_t, state) {
-    //console.log('type: ' + id_t + ': ' + get_lname(state, id_t));
-    return 0;
-  });
-  libctf.ctf_type_iter(fp, myTypeVisitor, fp);
-  libctf.ctf_close(fp);
-}
-
 function load_stuff(lib_name, cb)
 {
   //TODO: a better way to resolve libary names to paths
-  fs.open("/usr/lib/" + lib_name + ".so", "r", function (err, fd)
+  var libPath = "/usr/lib/" + lib_name + ".so";
+
+  var rc = new Buffer(ref.types.int.size);
+  var fp = libctf.ctf_open(libPath, rc);
+
+  if (fp.isNull())
+  {
+    process.nextTick(function()
+    {
+      cb('failed to ctf_open: ' + ref.get(rc, 0, ref.types.int));
+    });
+    return;
+  }
+  else
+  {
+/*
+    var myTypeVisitor = ffi.Callback('int', [ctf_id_t, void_p], function (id_t, state) {
+      //console.log('type: ' + id_t + ': ' + get_lname(state, id_t));
+      return 0;
+    });
+    libctf.ctf_type_iter(fp, myTypeVisitor, fp);
+*/
+  }
+
+  fs.open(libPath, "r", function (err, fd)
   {
     if (err)
     {
@@ -219,6 +225,10 @@ function load_stuff(lib_name, cb)
       var funcName = libelf.elf_strptr(elf, shdr.sh_link, sym.st_name);
       console.log(funcName);
     }
+
+    //TODO: clean up fp and fd in all error conditions
+    fs.closeSync(fd);
+    libctf.ctf_close(fp);
   });
 }
 
