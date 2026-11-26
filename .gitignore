@@ -1,0 +1,11 @@
+# Rust
+target/
+
+# Node / Frontend (future)
+node_modules/
+dist/
+
+# Editor / OS
+.DS_Store
+*.swp
+*.swo
