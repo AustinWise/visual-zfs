@@ -1,0 +1,8 @@
+[package]
+name = "zpool-sys"
+version.workspace = true
+edition.workspace = true
+
+[build-dependencies]
+cc.workspace = true
+pkg-config.workspace = true
