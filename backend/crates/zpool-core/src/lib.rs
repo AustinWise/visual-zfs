@@ -184,3 +184,43 @@ mod libc_errno {
     pub const ENOENT: i32 = 2;
     pub const EACCES: i32 = 13;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn loads_simple_pool_image() {
+        let test_data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../test-data")
+            .canonicalize()
+            .expect("test-data directory should exist");
+        assert!(
+            test_data_dir.join("simple-pool.zfs").is_file(),
+            "expected simple-pool.zfs in {}",
+            test_data_dir.display()
+        );
+
+        let runtime =
+            LibzpoolRuntime::init(DEFAULT_ARC_MAX_BYTES).expect("libzpool should initialize");
+        let summary = runtime
+            .get_pool_info("test-pool", Some(test_data_dir.to_str().unwrap()))
+            .expect("should load test-pool from test-data/simple-pool.zfs");
+
+        assert_eq!(summary.name, "test-pool");
+        assert_eq!(summary.guid, 8_641_574_198_018_969_262);
+        assert_eq!(summary.guid_hex, "0x77ed09f2b51a0eae");
+        assert_eq!(summary.version, 5000);
+        assert_eq!(summary.state, 0);
+        assert_eq!(summary.state_name, "ACTIVE");
+        assert_eq!(summary.root_vdev_children, 1);
+        assert_eq!(summary.min_ashift, 9);
+        assert_eq!(summary.max_ashift, 9);
+
+        assert_eq!(summary.uberblock.txg, 201);
+        assert_eq!(summary.uberblock.timestamp, 1_795_735_601);
+        assert_eq!(summary.uberblock.version, 5000);
+        assert_eq!(summary.uberblock.guid_sum, 16_108_559_729_969_385_394);
+    }
+}
