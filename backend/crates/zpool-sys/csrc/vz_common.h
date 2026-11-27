@@ -9,26 +9,84 @@ extern "C" {
 #endif
 
 #define VZ_MAX_POOL_NAME 256
+#define VZ_MAX_TYPE_NAME 64
+#define VZ_MAX_ALGO_NAME 32
+#define VZ_MAX_BP_STR    512
+
+/* Opaque handle to an open read-only spa_t. */
+typedef struct vz_spa vz_spa_t;
+
+typedef struct vz_dva {
+    uint64_t vdev;
+    uint64_t offset;
+    uint64_t asize;
+    uint64_t grid;
+    uint8_t  gang;
+    uint8_t  _pad[7];
+} vz_dva_t;
+
+typedef struct vz_blkptr {
+    uint8_t  is_hole;
+    uint8_t  is_embedded;
+    uint8_t  is_gang;
+    uint8_t  is_encrypted;
+    uint8_t  is_dedup;
+    uint8_t  byteorder;      /* 0 = big-endian, 1 = little-endian */
+    uint8_t  level;
+    uint8_t  type_id;
+    uint8_t  compress_id;
+    uint8_t  checksum_id;
+    uint8_t  ndvas;
+    uint8_t  _pad[5];
+    uint64_t lsize;
+    uint64_t psize;
+    uint64_t asize;
+    uint64_t logical_birth;
+    uint64_t physical_birth;
+    uint64_t fill;
+    uint64_t cksum[4];
+    vz_dva_t dvas[3];
+    char     type_name[VZ_MAX_TYPE_NAME];
+    char     compress_name[VZ_MAX_ALGO_NAME];
+    char     checksum_name[VZ_MAX_ALGO_NAME];
+    char     formatted[VZ_MAX_BP_STR];
+} vz_blkptr_t;
+
+typedef struct vz_uberblock {
+    uint32_t    slot;
+    uint8_t     valid;
+    uint8_t     checksum_valid;
+    uint8_t     _pad[2];
+    uint64_t    magic;
+    uint64_t    version;
+    uint64_t    txg;
+    uint64_t    guid_sum;
+    uint64_t    timestamp;
+    uint64_t    software_version;
+    uint64_t    mmp_magic;
+    uint64_t    mmp_delay;
+    uint64_t    mmp_config;
+    uint64_t    checkpoint_txg;
+    uint64_t    raidz_reflow_state;
+    uint64_t    raidz_reflow_offset;
+    vz_blkptr_t rootbp;
+} vz_uberblock_t;
 
 typedef struct vz_pool_info {
-    char     name[VZ_MAX_POOL_NAME];
-    uint64_t guid;
-    uint64_t version;
-    uint64_t state;
-    uint64_t ub_txg;
-    uint64_t ub_timestamp;
-    uint64_t ub_version;
-    uint64_t ub_guid_sum;
-    uint64_t root_vdev_children;
-    uint64_t min_ashift;
-    uint64_t max_ashift;
+    char           name[VZ_MAX_POOL_NAME];
+    uint64_t       guid;
+    uint64_t       version;
+    uint64_t       state;
+    uint64_t       root_vdev_children;
+    uint64_t       min_ashift;
+    uint64_t       max_ashift;
+    uint64_t       config_txg;
+    vz_uberblock_t uberblock;
 } vz_pool_info_t;
 
 /*
  * Initialize userspace libzpool in strictly read-only mode (SPA_MODE_READ).
  * Must be called once before any other vz_* functions.
- * arc_max_bytes: if non-zero, caps zfs_arc_max to this value (e.g. 256 MiB).
- * Returns 0 on success, or an errno value on error.
  */
 int vz_init(uint64_t arc_max_bytes);
 
@@ -38,22 +96,72 @@ int vz_init(uint64_t arc_max_bytes);
 void vz_fini(void);
 
 /*
- * Open a pool strictly read-only and extract basic metadata.
- *
- * pool_name:   Name of the ZFS pool to inspect.
- * search_dir:  Optional directory containing vdev image files or block devices
- *              (equivalent to `zdb -e -p <search_dir>`). Pass NULL or "" to
- *              open directly from the default cachefile / already-imported state.
- * out:         Output struct populated on success.
- * err_buf:     Optional buffer for human-readable error context.
- * err_buf_len: Size of err_buf in bytes.
- *
- * Returns 0 on success, or a positive errno value on failure.
+ * Free a heap-allocated string returned by any vz_* function.
  */
-int vz_get_pool_info(
+void vz_free_str(char *str);
+
+/*
+ * Discover available pools from a search directory and/or cachefile.
+ * On success, *out_json is set to a heap-allocated JSON string (object mapping
+ * pool name -> config nvlist JSON) that the caller must free with vz_free_str().
+ */
+int vz_discover_pools_json(
+    const char *search_dir,
+    const char *cachefile,
+    char **out_json,
+    char *err_buf,
+    size_t err_buf_len
+);
+
+/*
+ * Open a pool strictly read-only and return an opaque vz_spa_t handle.
+ * Caller must close the handle with vz_spa_close().
+ */
+int vz_spa_open(
     const char *pool_name,
     const char *search_dir,
+    const char *cachefile,
+    vz_spa_t **out_spa,
+    char *err_buf,
+    size_t err_buf_len
+);
+
+/*
+ * Close an open vz_spa_t handle.
+ */
+void vz_spa_close(vz_spa_t *spa);
+
+/*
+ * Extract pool summary, active uberblock, and MOS config nvlist JSON from an
+ * open spa handle. Caller must free *out_config_json (if non-NULL) via vz_free_str().
+ */
+int vz_spa_get_summary(
+    vz_spa_t *spa,
     vz_pool_info_t *out,
+    char **out_config_json,
+    char *err_buf,
+    size_t err_buf_len
+);
+
+/*
+ * Extract the full hierarchical vdev tree (root, data, log, spares, l2cache)
+ * plus pool config nvlist as a JSON string. Caller must free *out_json via vz_free_str().
+ */
+int vz_spa_get_vdev_tree_json(
+    vz_spa_t *spa,
+    char **out_json,
+    char *err_buf,
+    size_t err_buf_len
+);
+
+/*
+ * Read all 4 vdev labels (L0-L3) and their uberblock ring buffers directly from
+ * a block device or image file (equivalent to `zdb -lu <path>`), without importing
+ * any pool. Caller must free *out_json via vz_free_str().
+ */
+int vz_read_labels_json(
+    const char *path,
+    char **out_json,
     char *err_buf,
     size_t err_buf_len
 );

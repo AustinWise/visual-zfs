@@ -2,17 +2,23 @@ use std::env;
 use std::path::PathBuf;
 
 fn main() {
+    let c_files = [
+        "csrc/vz_nvlist.c",
+        "csrc/vz_pool.c",
+        "csrc/vz_label.c",
+    ];
+
     println!("cargo:rerun-if-changed=csrc/vz_common.h");
-    println!("cargo:rerun-if-changed=csrc/vz_pool.c");
+    println!("cargo:rerun-if-changed=csrc/vz_internal.h");
+    for file in &c_files {
+        println!("cargo:rerun-if-changed={file}");
+    }
     println!("cargo:rerun-if-env-changed=ZFS_INCLUDE_DIR");
     println!("cargo:rerun-if-env-changed=SPL_INCLUDE_DIR");
 
     let mut include_paths: Vec<PathBuf> = Vec::new();
     let mut link_paths: Vec<PathBuf> = Vec::new();
 
-    // Probe libzfs_core via pkg-config for include/lib paths, but disable automatic
-    // cargo metadata emission so we control link ordering (static shim BEFORE dynamic libs)
-    // and ensure -lzpool is linked without -lzfs.
     match pkg_config::Config::new()
         .cargo_metadata(false)
         .probe("libzfs_core")
@@ -36,8 +42,10 @@ fn main() {
     }
 
     let mut build = cc::Build::new();
+    for file in &c_files {
+        build.file(file);
+    }
     build
-        .file("csrc/vz_pool.c")
         .include("csrc")
         // Critical ABI requirement: system libzpool is built with LIBZPOOL_CPPFLAGS
         // (-DDEBUG -UNDEBUG -DZFS_DEBUG). Omitting these alters struct layouts such
