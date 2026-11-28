@@ -1,0 +1,3 @@
+[submodule "zfs"]
+	path = third_party/zfs
+	url = https://github.com/openzfs/zfs.git

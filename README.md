@@ -87,7 +87,7 @@ to Rust:
    version-sensitive fields. Isolating field extraction inside C keeps the Rust FFI boundary
    to clean POD structs and explicit ownership rules.
 3. **Direct correspondence to `zdb.c`**: Each C shim module can mirror well-tested patterns
-   in `/tank/externsrc/openzfs/zfs/cmd/zdb/zdb.c`.
+   in `third_party/zfs/cmd/zdb/zdb.c`.
 
 ### `libzpool` Runtime & Safety Constraints
 
@@ -308,8 +308,8 @@ Each phase delivers a complete, testable vertical slice.
 
 ## Reference Material
 
-- Local OpenZFS source tree: `/tank/externsrc/openzfs/zfs/`
-- `zdb` reference implementation: `/tank/externsrc/openzfs/zfs/cmd/zdb/zdb.c` and
-  `/tank/externsrc/openzfs/zfs/cmd/zdb/zdb_il.c`
+- Local OpenZFS source tree: `third_party/zfs/`
+- `zdb` reference implementation: `third_party/zfs/cmd/zdb/zdb.c` and
+  `third_party/zfs/cmd/zdb/zdb_il.c`
 - System ZFS headers: `/usr/include/libzfs/` and `/usr/include/libspl/`
 
