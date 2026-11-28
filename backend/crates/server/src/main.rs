@@ -1,4 +1,3 @@
-use std::env;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -8,6 +7,7 @@ use axum::http::{HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
+use clap::Parser;
 use serde::{Deserialize, Serialize};
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
@@ -200,37 +200,56 @@ fn build_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
     router.layer(cors).layer(TraceLayer::new_for_http())
 }
 
-fn load_config_from_env() -> (SocketAddr, PoolManagerConfig, Option<PathBuf>) {
-    let bind_addr: SocketAddr = env::var("VISUAL_ZFS_BIND")
-        .unwrap_or_else(|_| "127.0.0.1:3000".to_string())
-        .parse()
-        .expect("VISUAL_ZFS_BIND must be a valid socket address (e.g. 127.0.0.1:3000)");
+#[derive(Debug, Parser)]
+#[command(name = "visual-zfs-server", about = "HTTP API server for Visual ZFS")]
+struct Cli {
+    /// Socket address to listen on
+    #[arg(long, default_value = "127.0.0.1:3000", value_name = "ADDR")]
+    bind: SocketAddr,
 
-    let arc_max_bytes = env::var("VISUAL_ZFS_ARC_MAX_MB")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
+    /// Maximum ARC size in MiB for libzpool
+    #[arg(long, value_name = "MIB")]
+    arc_max_mb: Option<u64>,
+
+    /// Directories containing pool image files (can be specified multiple times)
+    #[arg(long = "image-dir", value_name = "DIR")]
+    image_dirs: Vec<PathBuf>,
+
+    /// Path to a ZFS cachefile
+    #[arg(long, value_name = "PATH")]
+    cachefile: Option<PathBuf>,
+
+    /// Allow opening pools from host device paths outside image directories
+    #[arg(long)]
+    allow_host_devices: bool,
+
+    /// Directory of static frontend assets to serve
+    #[arg(long, value_name = "DIR")]
+    static_dir: Option<PathBuf>,
+}
+
+fn build_config(cli: Cli) -> (SocketAddr, PoolManagerConfig, Option<PathBuf>) {
+    let arc_max_bytes = cli
+        .arc_max_mb
         .map(|mb| mb * 1024 * 1024)
         .unwrap_or(DEFAULT_ARC_MAX_BYTES);
 
-    let mut image_dirs: Vec<PathBuf> = match env::var("VISUAL_ZFS_IMAGE_DIRS") {
-        Ok(val) if !val.trim().is_empty() => env::split_paths(&val).collect(),
-        _ => {
-            let mut defaults = Vec::new();
-            for candidate in ["test-data", "../test-data"] {
-                let p = PathBuf::from(candidate);
-                if p.is_dir() {
-                    defaults.push(p);
-                    break;
-                }
+    let mut image_dirs = if cli.image_dirs.is_empty() {
+        let mut defaults = Vec::new();
+        for candidate in ["test-data", "../test-data"] {
+            let p = PathBuf::from(candidate);
+            if p.is_dir() {
+                defaults.push(p);
+                break;
             }
-            defaults
         }
+        defaults
+    } else {
+        cli.image_dirs
     };
 
     if image_dirs.is_empty() {
-        tracing::warn!(
-            "No image directories configured (set VISUAL_ZFS_IMAGE_DIRS=/path/to/images)"
-        );
+        tracing::warn!("No image directories configured (pass --image-dir /path/to/images)");
     } else {
         image_dirs = image_dirs
             .into_iter()
@@ -238,28 +257,16 @@ fn load_config_from_env() -> (SocketAddr, PoolManagerConfig, Option<PathBuf>) {
             .collect();
     }
 
-    let cachefile = env::var("VISUAL_ZFS_CACHEFILE")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .map(PathBuf::from);
-
-    let allow_host_devices = env::var("VISUAL_ZFS_ALLOW_HOST_DEVICES")
-        .map(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes"))
-        .unwrap_or(false);
-
-    let static_dir = env::var("VISUAL_ZFS_STATIC_DIR")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .map(PathBuf::from)
-        .filter(|p| p.is_dir());
+    let cachefile = cli.cachefile.filter(|p| !p.as_os_str().is_empty());
+    let static_dir = cli.static_dir.filter(|p| p.is_dir());
 
     (
-        bind_addr,
+        cli.bind,
         PoolManagerConfig {
             arc_max_bytes,
             image_dirs,
             cachefile,
-            allow_host_devices,
+            allow_host_devices: cli.allow_host_devices,
         },
         static_dir,
     )
@@ -267,13 +274,15 @@ fn load_config_from_env() -> (SocketAddr, PoolManagerConfig, Option<PathBuf>) {
 
 #[tokio::main]
 async fn main() {
+    let cli = Cli::parse();
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
         )
         .init();
 
-    let (bind_addr, cfg, static_dir) = load_config_from_env();
+    let (bind_addr, cfg, static_dir) = build_config(cli);
 
     tracing::info!(
         "initializing libzpool (read-only, ARC max = {} MiB, image_dirs = {:?}, allow_host_devices = {})",
