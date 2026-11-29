@@ -12,6 +12,7 @@ version = "0.1.0"
 
 [workspace.dependencies]
 axum = "0.8"
+bindgen = "0.71"
 cc = "1"
 clap = { version = "4", features = ["derive"] }
 pkg-config = "0.3"

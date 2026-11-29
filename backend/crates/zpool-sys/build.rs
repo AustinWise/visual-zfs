@@ -2,11 +2,7 @@ use std::env;
 use std::path::PathBuf;
 
 fn main() {
-    let c_files = [
-        "csrc/vz_nvlist.c",
-        "csrc/vz_pool.c",
-        "csrc/vz_label.c",
-    ];
+    let c_files = ["csrc/vz_nvlist.c", "csrc/vz_pool.c", "csrc/vz_label.c"];
 
     println!("cargo:rerun-if-changed=csrc/vz_common.h");
     println!("cargo:rerun-if-changed=csrc/vz_internal.h");
@@ -66,8 +62,23 @@ fn main() {
     }
 
     // Link order matters under --as-needed: emit dynamic ZFS libraries after the
-    // static vz_shim archive. Do NOT link -lzfs alongside -lzpool (symbol collisions).
+    // static vz_shim archive.
     println!("cargo:rustc-link-lib=zpool");
     println!("cargo:rustc-link-lib=zfs_core");
     println!("cargo:rustc-link-lib=nvpair");
+
+    let bindings = bindgen::Builder::default()
+        .header("csrc/vz_common.h")
+        .allowlist_function("vz_.*")
+        .allowlist_type("vz_.*")
+        .allowlist_var("VZ_.*")
+        .derive_default(true)
+        .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))
+        .generate()
+        .expect("Unable to generate bindings for csrc/vz_common.h");
+
+    let out_path = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR not set"));
+    bindings
+        .write_to_file(out_path.join("bindings.rs"))
+        .expect("Couldn't write bindings!");
 }
