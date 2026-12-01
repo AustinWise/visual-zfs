@@ -384,12 +384,252 @@ export interface DslDatasetBonus {
   bp: BlkptrInfo;
 }
 
+export interface ZapStats {
+  is_microzap: boolean;
+  block_size: string;
+  num_entries: string;
+  num_leafs: string;
+  num_blocks: string;
+  ptrtbl_len: string;
+  ptrtbl_zt_blk: string;
+  ptrtbl_zt_numblks: string;
+  ptrtbl_zt_shift: string;
+  block_type: string;
+  magic: string;
+  salt: string;
+}
+
+export interface ZapEntry {
+  key: string;
+  is_uint64_key: boolean;
+  integer_length: number;
+  num_integers: string;
+  display_kind: 'string' | 'hex' | 'integers' | 'empty' | string;
+  string_value: string | null;
+  hex_value: string | null;
+  values: string[];
+  values_truncated: boolean;
+  link_objset_id: string | null;
+  link_obj_id: string | null;
+}
+
+export interface ZplDirEntry {
+  name: string;
+  object_id: string;
+  dirent_type_id: number;
+  dirent_type: string;
+  raw_hex: string;
+}
+
+export interface SaAttrRegEntry {
+  name: string;
+  raw_hex: string;
+  attr_num: number;
+  length: number;
+  byteswap: number;
+}
+
+export interface SaAttrLayoutEntry {
+  layout_id: string;
+  attrs: number[];
+}
+
+export type ObjectPayload =
+  | {
+      kind: 'zap';
+      stats: ZapStats | null;
+      entries: ZapEntry[];
+      total_entries: string;
+      truncated: boolean;
+    }
+  | {
+      kind: 'zpl_dir';
+      stats: ZapStats | null;
+      entries: ZplDirEntry[];
+      total_entries: string;
+      truncated: boolean;
+    }
+  | {
+      kind: 'sa_attr_reg';
+      stats: ZapStats | null;
+      entries: SaAttrRegEntry[];
+      total_entries: string;
+      truncated: boolean;
+    }
+  | {
+      kind: 'sa_attr_layouts';
+      stats: ZapStats | null;
+      entries: SaAttrLayoutEntry[];
+      total_entries: string;
+      truncated: boolean;
+    }
+  | {
+      kind: 'packed_nvlist';
+      packed_size: string;
+      error: string | null;
+      value: Record<string, unknown> | null;
+    }
+  | {
+      kind: 'bpobj';
+      has_header: boolean;
+      total_blkptrs: string;
+      bytes: string;
+      comp: string;
+      uncomp: string;
+      subobjs_obj: string;
+      num_subobjs: string;
+      num_freed: string;
+      truncated: boolean;
+      blkptrs: BlkptrInfo[];
+    }
+  | {
+      kind: 'bpobj_subobjs';
+      total_count: string;
+      truncated: boolean;
+      values: string[];
+      values_hex: string[];
+    }
+  | {
+      kind: 'object_array';
+      total_count: string;
+      truncated: boolean;
+      values: string[];
+      values_hex: string[];
+    }
+  | {
+      kind: 'uint64_array';
+      total_count: string;
+      truncated: boolean;
+      values: string[];
+      values_hex: string[];
+    }
+  | {
+      kind: 'raw_preview';
+      total_size: string;
+      preview_len: number;
+      hex: string;
+    }
+  | { kind: 'encrypted' }
+  | { kind: 'none' };
+
 export interface DnodeDetail extends DnodeSummary {
   blkptrs: BlkptrInfo[];
   spill_blkptr: BlkptrInfo | null;
   dsl_dir_bonus: DslDirBonus | null;
   dsl_dataset_bonus: DslDatasetBonus | null;
   bonus_hex: string | null;
+  payload: ObjectPayload;
+}
+
+export interface BlockTreeParent {
+  level: number;
+  blkid: string;
+  logical_offset: string;
+  logical_offset_hex: string;
+  bp: BlkptrInfo;
+}
+
+export interface BlockTreeEntry {
+  index: number;
+  level: number;
+  blkid: string;
+  logical_offset: string;
+  logical_offset_hex: string;
+  has_children: boolean;
+  bp: BlkptrInfo;
+}
+
+export interface ObjectBlocksResponse {
+  objset_id: string;
+  object_id: string;
+  nlevels: number;
+  indblkshift: number;
+  data_block_size: string;
+  metadata_block_size: string;
+  nblkptr: number;
+  max_blkid: string;
+  epb: string;
+  parent: BlockTreeParent | null;
+  level: number;
+  total_slots: number;
+  non_empty_slots: number;
+  fill_sum: string;
+  fill_mismatch: boolean;
+  entries: BlockTreeEntry[];
+  spill_blkptr: BlkptrInfo | null;
+  has_more: boolean;
+  next_offset: number | null;
+}
+
+export interface BlockVdevRef {
+  id: string;
+  type: string;
+  path: string | null;
+}
+
+export interface ComputedChecksum {
+  algorithm: string;
+  value: string;
+}
+
+export interface BlockChecksumStatus {
+  algorithm: string;
+  expected: string | null;
+  computed: string | null;
+  verified: boolean | null;
+  error: string | null;
+  computed_all: ComputedChecksum[];
+}
+
+export interface IndirectBlkptrEntry {
+  index: number;
+  bp: BlkptrInfo;
+}
+
+export interface BlockReadResponse {
+  source: 'object_block' | 'dva' | string;
+  spec: string;
+  vdev_info: BlockVdevRef | null;
+  blkptr: BlkptrInfo | null;
+  is_hole: boolean;
+  is_embedded: boolean;
+  is_encrypted: boolean;
+  raw_size: string;
+  decompressed_size: string;
+  decompressed: boolean;
+  compress_used: string;
+  decompress_error: string | null;
+  checksum: BlockChecksumStatus;
+  view_offset: string;
+  view_len: number;
+  raw_hex: string;
+  raw_hex_len: number;
+  decompressed_hex: string | null;
+  decompressed_hex_len: number;
+  indirect_blkptrs: IndirectBlkptrEntry[];
+}
+
+export interface BlockReadRequest {
+  objset_id?: string;
+  object_id?: string;
+  level?: number;
+  blkid?: string;
+  is_spill?: boolean;
+  spec?: string;
+  vdev?: string;
+  offset?: string;
+  psize?: string;
+  lsize?: string;
+  compress_id?: number;
+  checksum_id?: number;
+  expected_checksum?: string;
+  byteorder?: string;
+  is_gang?: boolean;
+  decompress?: boolean;
+  verify_checksum?: boolean;
+  parse_indirect?: boolean;
+  view_offset?: string;
+  view_len?: number;
 }
 
 export interface ObjectListResponse {

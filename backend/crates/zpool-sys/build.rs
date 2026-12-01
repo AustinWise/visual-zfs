@@ -8,6 +8,7 @@ fn main() {
         "csrc/vz_label.c",
         "csrc/vz_dsl.c",
         "csrc/vz_dmu.c",
+        "csrc/vz_block.c",
     ];
 
     println!("cargo:rerun-if-changed=csrc/vz_common.h");

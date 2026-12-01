@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate, useParams } from 'react-router-dom';
 import {
+  Binary,
   Database,
   Disc,
   FolderOpen,
@@ -223,6 +224,13 @@ export function AppLayout() {
               >
                 <FolderTree size={15} />
                 <span>Datasets &amp; Features</span>
+              </NavLink>
+              <NavLink
+                to={`/pools/${encodeURIComponent(pool)}/blocks`}
+                className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+              >
+                <Binary size={15} />
+                <span>Block Inspector (zdb -R)</span>
               </NavLink>
             </nav>
           </div>

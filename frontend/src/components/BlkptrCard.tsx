@@ -1,14 +1,27 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Box, Check, Copy } from 'lucide-react';
+import { ArrowRight, Binary, Box, Check, Copy } from 'lucide-react';
 import type { BlkptrInfo } from '../api/types';
-import { formatBytes } from '../api/client';
+import {
+  buildBlkptrInspectUrl,
+  buildObjectBlockInspectUrl,
+  formatBytes,
+} from '../api/client';
+import { DvaLink } from './DvaLink';
 
 interface BlkptrCardProps {
   bp: BlkptrInfo;
   poolName?: string;
   title?: string;
   objsetLink?: { pool: string; objsetId: string; label?: string };
+  objectBlockRef?: {
+    objsetId: string;
+    objId: string;
+    level?: number;
+    blkid?: string;
+    isSpill?: boolean;
+  };
+  onInspectBlock?: () => void;
 }
 
 export function BlkptrCard({
@@ -16,6 +29,8 @@ export function BlkptrCard({
   poolName,
   title = 'Block Pointer (blkptr_t)',
   objsetLink,
+  objectBlockRef,
+  onInspectBlock,
 }: BlkptrCardProps) {
   const [copied, setCopied] = useState(false);
 
@@ -25,9 +40,28 @@ export function BlkptrCard({
     setTimeout(() => setCopied(false), 1500);
   };
 
+  const inspectUrl =
+    poolName && !bp.is_hole
+      ? objectBlockRef
+        ? buildObjectBlockInspectUrl(poolName, objectBlockRef.objsetId, objectBlockRef.objId, {
+            level: objectBlockRef.level ?? bp.level,
+            blkid: objectBlockRef.blkid ?? '0',
+            isSpill: objectBlockRef.isSpill,
+          })
+        : buildBlkptrInspectUrl(poolName, bp)
+      : null;
+
   return (
     <div className="blkptr-box">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          flexWrap: 'wrap',
+        }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <Box size={15} style={{ color: 'var(--accent)' }} />
           <span style={{ fontWeight: 600, fontSize: 13 }}>{title}</span>
@@ -42,7 +76,27 @@ export function BlkptrCard({
           {bp.is_encrypted && <span className="badge badge-danger">ENCRYPTED</span>}
           {bp.is_dedup && <span className="badge badge-info">DEDUP</span>}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          {!bp.is_hole && onInspectBlock && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={onInspectBlock}
+            >
+              <Binary size={12} />
+              <span>Inspect Block</span>
+            </button>
+          )}
+          {!bp.is_hole && !onInspectBlock && inspectUrl && (
+            <Link
+              to={inspectUrl}
+              className="btn btn-primary btn-sm"
+              style={{ textDecoration: 'none' }}
+            >
+              <Binary size={12} />
+              <span>Inspect Block</span>
+            </Link>
+          )}
           {objsetLink && (
             <Link
               to={`/pools/${encodeURIComponent(objsetLink.pool)}/objsets/${encodeURIComponent(objsetLink.objsetId)}`}
@@ -63,34 +117,33 @@ export function BlkptrCard({
       {/* DVAs */}
       {bp.dvas.length > 0 && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+          <span
+            style={{
+              fontSize: 11,
+              color: 'var(--text-muted)',
+              textTransform: 'uppercase',
+              letterSpacing: '0.05em',
+            }}
+          >
             DVAs:
           </span>
-          {bp.dvas.map((dva, idx) => {
-            const label = `DVA[${idx}]=<${dva.vdev}:${dva.offset_hex}:${dva.asize_hex}>${dva.gang ? ' (gang)' : ''}`;
-            if (poolName) {
-              return (
-                <Link
-                  key={idx}
-                  to={`/pools/${encodeURIComponent(poolName)}/vdevs?vdev=${encodeURIComponent(dva.vdev)}`}
-                  className="dva-pill"
-                  title={`Jump to vdev ${dva.vdev} (offset ${dva.offset} bytes, asize ${dva.asize} bytes)`}
-                >
-                  {label}
-                </Link>
-              );
-            }
-            return (
-              <span key={idx} className="dva-pill">
-                {label}
-              </span>
-            );
-          })}
+          {bp.dvas.map((dva, idx) => (
+            <DvaLink
+              key={idx}
+              dva={dva}
+              index={idx}
+              poolName={poolName}
+              bp={bp}
+            />
+          ))}
         </div>
       )}
 
       {/* Sizes, Birth, Fill, Checksum */}
-      <div className="metric-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+      <div
+        className="metric-grid"
+        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}
+      >
         <div className="metric-card" style={{ padding: '8px 10px' }}>
           <div className="metric-label">Sizes (L / P / A)</div>
           <div className="metric-value" style={{ fontSize: 13 }}>

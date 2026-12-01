@@ -20,26 +20,18 @@
 #include <sys/dsl_dir.h>
 #include <sys/dsl_dataset.h>
 #include <sys/zap.h>
+#include <sys/zap_impl.h>
 #include <sys/sa.h>
+#include <sys/sa_impl.h>
+#include <sys/bpobj.h>
+#include <sys/dsl_crypt.h>
 #include <sys/zfs_znode.h>
 #include <sys/zio_checksum.h>
 #include <sys/zio_compress.h>
 
-typedef enum vz_os_mode {
-    VZ_OS_MOS = 0,
-    VZ_OS_OWNED = 1,
-    VZ_OS_HELD = 2
-} vz_os_mode_t;
-
-typedef struct vz_os_handle {
-    objset_t *os;
-    dsl_dataset_t *ds;
-    vz_os_mode_t mode;
-} vz_os_handle_t;
-
 static const char *const VZ_OS_TAG = "vz_objset";
 
-static int
+int
 vz_open_objset(spa_t *spa, uint64_t objset_id, vz_os_handle_t *out,
     char *err_buf, size_t err_buf_len)
 {
@@ -125,7 +117,7 @@ vz_open_objset(spa_t *spa, uint64_t objset_id, vz_os_handle_t *out,
     return (err);
 }
 
-static void
+void
 vz_close_objset(vz_os_handle_t *h)
 {
     if (h == NULL || h->os == NULL)
@@ -280,7 +272,7 @@ vz_format_display_obj_id(uint64_t obj_id, char *buf, size_t len,
     }
 }
 
-static boolean_t
+boolean_t
 vz_special_object_exists(objset_t *os, uint64_t obj_id)
 {
     if (obj_id == DMU_META_DNODE_OBJECT) {
@@ -430,6 +422,799 @@ vz_write_dsl_dataset_bonus_json(FILE *fp, spa_t *spa, const void *bonus, size_t 
     vz_decode_blkptr(&ds->ds_bp, &bp);
     vz_blkptr_write_json(fp, &bp);
     fputc('}', fp);
+}
+
+static const char *
+vz_dirent_type_name(uint64_t dtype)
+{
+    switch (dtype) {
+    case 0:  return ("Not Specified");
+    case 1:  return ("FIFO");
+    case 2:  return ("Character Device");
+    case 4:  return ("Directory");
+    case 6:  return ("Block Device");
+    case 8:  return ("Regular File");
+    case 10: return ("Symbolic Link");
+    case 12: return ("Socket");
+    case 13: return ("Door");
+    case 14: return ("Event Port");
+    default: return ("Unknown");
+    }
+}
+
+static void
+vz_write_zap_stats_json(FILE *fp, objset_t *os, uint64_t obj_id,
+    uint64_t *out_num_entries)
+{
+    if (out_num_entries != NULL)
+        *out_num_entries = 0;
+
+    zap_stats_t zs;
+    memset(&zs, 0, sizeof (zs));
+    if (zap_get_stats(os, obj_id, &zs) != 0) {
+        fputs("null", fp);
+        return;
+    }
+
+    if (out_num_entries != NULL)
+        *out_num_entries = zs.zs_num_entries;
+
+    boolean_t is_microzap = (zs.zs_ptrtbl_len == 0) ? B_TRUE : B_FALSE;
+    fprintf(fp,
+        "{"
+            "\"is_microzap\":%s,"
+            "\"block_size\":\"%" PRIu64 "\","
+            "\"num_entries\":\"%" PRIu64 "\","
+            "\"num_leafs\":\"%" PRIu64 "\","
+            "\"num_blocks\":\"%" PRIu64 "\","
+            "\"ptrtbl_len\":\"%" PRIu64 "\","
+            "\"ptrtbl_zt_blk\":\"%" PRIu64 "\","
+            "\"ptrtbl_zt_numblks\":\"%" PRIu64 "\","
+            "\"ptrtbl_zt_shift\":\"%" PRIu64 "\","
+            "\"block_type\":\"0x%" PRIx64 "\","
+            "\"magic\":\"0x%" PRIx64 "\","
+            "\"salt\":\"0x%" PRIx64 "\""
+        "}",
+        is_microzap ? "true" : "false",
+        zs.zs_blocksize,
+        zs.zs_num_entries,
+        zs.zs_num_leafs,
+        zs.zs_num_blocks,
+        zs.zs_ptrtbl_len,
+        zs.zs_ptrtbl_zt_blk,
+        zs.zs_ptrtbl_zt_numblks,
+        zs.zs_ptrtbl_zt_shift,
+        zs.zs_block_type,
+        zs.zs_magic,
+        zs.zs_salt);
+}
+
+static boolean_t
+vz_is_binary_zap_key(const char *name)
+{
+    if (name == NULL)
+        return (B_FALSE);
+    return (strcmp(name, DSL_CRYPTO_KEY_MASTER_KEY) == 0 ||
+        strcmp(name, DSL_CRYPTO_KEY_HMAC_KEY) == 0 ||
+        strcmp(name, DSL_CRYPTO_KEY_IV) == 0 ||
+        strcmp(name, DSL_CRYPTO_KEY_MAC) == 0 ||
+        strcmp(name, DMU_POOL_CHECKSUM_SALT) == 0);
+}
+
+static boolean_t
+vz_is_printable_cstr(const uint8_t *buf, size_t len)
+{
+    if (len == 0)
+        return (B_TRUE);
+    /* Allow optional trailing NUL bytes; interior bytes must be printable ASCII or whitespace. */
+    size_t end = len;
+    while (end > 0 && buf[end - 1] == '\0')
+        end--;
+    for (size_t i = 0; i < end; i++) {
+        uint8_t c = buf[i];
+        if (c == '\0')
+            return (B_FALSE);
+        if (c < 0x20 && c != '\t' && c != '\n' && c != '\r')
+            return (B_FALSE);
+        if (c == 0x7f)
+            return (B_FALSE);
+    }
+    return (B_TRUE);
+}
+
+static boolean_t
+vz_is_mos_objdir_ref_key(const char *key)
+{
+    static const char *const ref_keys[] = {
+        "root_dataset",
+        "history",
+        "config",
+        "free_bpobj",
+        "sync_bplist",
+        "empty_bpobj",
+        "features_for_read",
+        "features_for_write",
+        "feature_descriptions",
+        "feature_enabled_txg",
+        "com.delphix:vdev_zap_map",
+        "com.delphix:log_spacemap_zap",
+        "com.delphix:livelist",
+        "livelist",
+        "bptree_obj",
+        "errlog_scrub",
+        "errlog_last",
+        "checkpoint_spacemap",
+        "pool_props",
+        "scan_xlate",
+        "brt_zap",
+        "org.openzfs:brt_zap",
+        "ddt_obj",
+        "vdev_zaps",
+        NULL
+    };
+    if (key == NULL)
+        return (B_FALSE);
+    for (int i = 0; ref_keys[i] != NULL; i++) {
+        if (strcmp(key, ref_keys[i]) == 0)
+            return (B_TRUE);
+    }
+    return (B_FALSE);
+}
+
+static void
+vz_resolve_zap_link(dmu_object_type_t type, uint64_t objset_id,
+    const char *key, boolean_t key64, uint64_t integer_len,
+    uint64_t num_integers, uint64_t first_val,
+    boolean_t *out_has_link, uint64_t *out_objset, uint64_t *out_obj)
+{
+    *out_has_link = B_FALSE;
+    *out_objset = 0;
+    *out_obj = 0;
+
+    if (type == DMU_OT_UNLINKED_SET && !key64 && key != NULL && key[0] != '\0') {
+        char *endp = NULL;
+        unsigned long long parsed = strtoull(key, &endp, 10);
+        if (endp != key && *endp == '\0' && parsed > 0) {
+            *out_has_link = B_TRUE;
+            *out_objset = objset_id;
+            *out_obj = (uint64_t)parsed;
+        }
+        return;
+    }
+
+    if (integer_len != 8 || num_integers != 1 || first_val == 0)
+        return;
+
+    switch (type) {
+    case DMU_OT_OBJECT_DIRECTORY:
+        if (!key64 && vz_is_mos_objdir_ref_key(key)) {
+            *out_has_link = B_TRUE;
+            *out_objset = DMU_META_OBJSET;
+            *out_obj = first_val;
+        }
+        break;
+    case DMU_OT_DSL_DIR_CHILD_MAP:
+    case DMU_OT_DSL_DS_SNAP_MAP:
+    case DMU_OT_DEADLIST:
+    case DMU_OT_DSL_CLONES:
+    case DMU_OT_NEXT_CLONES:
+        *out_has_link = B_TRUE;
+        *out_objset = DMU_META_OBJSET;
+        *out_obj = first_val;
+        break;
+    case DMU_OT_MASTER_NODE:
+        if (!key64 && key != NULL && (
+            strcmp(key, ZFS_ROOT_OBJ) == 0 ||
+            strcmp(key, ZFS_UNLINKED_SET) == 0 ||
+            strcmp(key, ZFS_SA_ATTRS) == 0 ||
+            strcmp(key, ZFS_FUID_TABLES) == 0 ||
+            strcmp(key, ZFS_SHARES_DIR) == 0)) {
+            *out_has_link = B_TRUE;
+            *out_objset = objset_id;
+            *out_obj = first_val;
+        }
+        break;
+    case DMU_OT_SA_MASTER_NODE:
+        if (!key64 && key != NULL && (
+            strcmp(key, SA_REGISTRY) == 0 ||
+            strcmp(key, SA_LAYOUTS) == 0)) {
+            *out_has_link = B_TRUE;
+            *out_objset = objset_id;
+            *out_obj = first_val;
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static void
+vz_write_zpl_dir_payload_json(FILE *fp, objset_t *os, uint64_t obj_id)
+{
+    const uint32_t max_entries = 2000;
+    uint64_t total_entries = 0;
+
+    fputs("{\"kind\":\"zpl_dir\",\"stats\":", fp);
+    vz_write_zap_stats_json(fp, os, obj_id, &total_entries);
+    fputs(",\"entries\":[", fp);
+
+    zap_cursor_t zc;
+    zap_attribute_t *attrp = zap_attribute_long_alloc();
+    uint32_t count = 0;
+    boolean_t truncated = B_FALSE;
+
+    if (attrp != NULL) {
+        for (zap_cursor_init(&zc, os, obj_id);
+            zap_cursor_retrieve(&zc, attrp) == 0;
+            zap_cursor_advance(&zc)) {
+            if (count >= max_entries) {
+                truncated = B_TRUE;
+                break;
+            }
+            if (count > 0)
+                fputc(',', fp);
+            count++;
+
+            uint64_t raw = attrp->za_first_integer;
+            uint64_t child_obj = ZFS_DIRENT_OBJ(raw);
+            uint64_t dtype = ZFS_DIRENT_TYPE(raw);
+
+            fputs("{\"name\":", fp);
+            vz_json_write_escaped_str(fp, attrp->za_name);
+            fprintf(fp,
+                ",\"object_id\":\"%" PRIu64 "\","
+                "\"dirent_type_id\":%u,\"dirent_type\":",
+                child_obj, (unsigned)dtype);
+            vz_json_write_escaped_str(fp, vz_dirent_type_name(dtype));
+            fprintf(fp, ",\"raw_hex\":\"0x%016" PRIx64 "\"}", raw);
+        }
+        zap_cursor_fini(&zc);
+        zap_attribute_free(attrp);
+    }
+
+    if (total_entries < count)
+        total_entries = count;
+    fprintf(fp, "],\"total_entries\":\"%" PRIu64 "\",\"truncated\":%s}",
+        total_entries, truncated ? "true" : "false");
+}
+
+static void
+vz_write_sa_attr_reg_payload_json(FILE *fp, objset_t *os, uint64_t obj_id)
+{
+    const uint32_t max_entries = 1000;
+    uint64_t total_entries = 0;
+
+    fputs("{\"kind\":\"sa_attr_reg\",\"stats\":", fp);
+    vz_write_zap_stats_json(fp, os, obj_id, &total_entries);
+    fputs(",\"entries\":[", fp);
+
+    zap_cursor_t zc;
+    zap_attribute_t *attrp = zap_attribute_alloc();
+    uint32_t count = 0;
+    boolean_t truncated = B_FALSE;
+
+    if (attrp != NULL) {
+        for (zap_cursor_init(&zc, os, obj_id);
+            zap_cursor_retrieve(&zc, attrp) == 0;
+            zap_cursor_advance(&zc)) {
+            if (count >= max_entries) {
+                truncated = B_TRUE;
+                break;
+            }
+            if (count > 0)
+                fputc(',', fp);
+            count++;
+
+            uint64_t val = attrp->za_num_integers > 0 ? attrp->za_first_integer : 0;
+            fputs("{\"name\":", fp);
+            vz_json_write_escaped_str(fp, attrp->za_name);
+            fprintf(fp,
+                ",\"raw_hex\":\"0x%" PRIx64 "\","
+                "\"attr_num\":%u,\"length\":%u,\"byteswap\":%u}",
+                val,
+                (unsigned)ATTR_NUM(val),
+                (unsigned)ATTR_LENGTH(val),
+                (unsigned)ATTR_BSWAP(val));
+        }
+        zap_cursor_fini(&zc);
+        zap_attribute_free(attrp);
+    }
+
+    if (total_entries < count)
+        total_entries = count;
+    fprintf(fp, "],\"total_entries\":\"%" PRIu64 "\",\"truncated\":%s}",
+        total_entries, truncated ? "true" : "false");
+}
+
+static void
+vz_write_sa_attr_layouts_payload_json(FILE *fp, objset_t *os, uint64_t obj_id)
+{
+    const uint32_t max_entries = 1000;
+    uint64_t total_entries = 0;
+
+    fputs("{\"kind\":\"sa_attr_layouts\",\"stats\":", fp);
+    vz_write_zap_stats_json(fp, os, obj_id, &total_entries);
+    fputs(",\"entries\":[", fp);
+
+    zap_cursor_t zc;
+    zap_attribute_t *attrp = zap_attribute_alloc();
+    uint32_t count = 0;
+    boolean_t truncated = B_FALSE;
+
+    if (attrp != NULL) {
+        for (zap_cursor_init(&zc, os, obj_id);
+            zap_cursor_retrieve(&zc, attrp) == 0;
+            zap_cursor_advance(&zc)) {
+            if (count >= max_entries) {
+                truncated = B_TRUE;
+                break;
+            }
+            if (count > 0)
+                fputc(',', fp);
+            count++;
+
+            fputs("{\"layout_id\":", fp);
+            vz_json_write_escaped_str(fp, attrp->za_name);
+            fputs(",\"attrs\":[", fp);
+
+            if (attrp->za_num_integers > 0 && attrp->za_integer_length == 2) {
+                size_t alloc_bytes = (size_t)attrp->za_num_integers * 2;
+                uint16_t *attrs = calloc(attrp->za_num_integers, sizeof (uint16_t));
+                if (attrs != NULL) {
+                    if (zap_lookup(os, obj_id, attrp->za_name, 2,
+                        attrp->za_num_integers, attrs) == 0) {
+                        for (uint64_t i = 0; i < attrp->za_num_integers; i++) {
+                            if (i > 0) fputc(',', fp);
+                            fprintf(fp, "%u", (unsigned)attrs[i]);
+                        }
+                    }
+                    free(attrs);
+                }
+                (void) alloc_bytes;
+            }
+            fputs("]}", fp);
+        }
+        zap_cursor_fini(&zc);
+        zap_attribute_free(attrp);
+    }
+
+    if (total_entries < count)
+        total_entries = count;
+    fprintf(fp, "],\"total_entries\":\"%" PRIu64 "\",\"truncated\":%s}",
+        total_entries, truncated ? "true" : "false");
+}
+
+static void
+vz_write_zap_payload_json(FILE *fp, objset_t *os, uint64_t objset_id,
+    uint64_t obj_id, dmu_object_type_t type)
+{
+    const uint32_t max_entries = 2000;
+    const uint64_t max_array_elems = 64;
+    uint64_t total_entries = 0;
+
+    fputs("{\"kind\":\"zap\",\"stats\":", fp);
+    vz_write_zap_stats_json(fp, os, obj_id, &total_entries);
+    fputs(",\"entries\":[", fp);
+
+    zap_cursor_t zc;
+    zap_attribute_t *attrp = zap_attribute_long_alloc();
+    uint32_t count = 0;
+    boolean_t truncated = B_FALSE;
+
+    if (attrp != NULL) {
+        for (zap_cursor_init(&zc, os, obj_id);
+            zap_cursor_retrieve(&zc, attrp) == 0;
+            zap_cursor_advance(&zc)) {
+            if (count >= max_entries) {
+                truncated = B_TRUE;
+                break;
+            }
+            if (count > 0)
+                fputc(',', fp);
+            count++;
+
+            boolean_t key64 = (zc.zc_zap != NULL &&
+                (zap_getflags(zc.zc_zap) & ZAP_FLAG_UINT64_KEY))
+                ? B_TRUE : B_FALSE;
+
+            char key_buf[64];
+            const char *key_str = attrp->za_name;
+            if (key64) {
+                uint64_t k = 0;
+                memcpy(&k, attrp->za_name, sizeof (k));
+                (void) snprintf(key_buf, sizeof (key_buf), "0x%016" PRIx64, k);
+                key_str = key_buf;
+            }
+
+            fputs("{\"key\":", fp);
+            vz_json_write_escaped_str(fp, key_str);
+            fprintf(fp,
+                ",\"is_uint64_key\":%s,\"integer_length\":%u,"
+                "\"num_integers\":\"%" PRIu64 "\"",
+                key64 ? "true" : "false",
+                (unsigned)attrp->za_integer_length,
+                attrp->za_num_integers);
+
+            uint64_t n = attrp->za_num_integers;
+            uint64_t ilen = attrp->za_integer_length;
+            boolean_t has_link = B_FALSE;
+            uint64_t link_objset = 0;
+            uint64_t link_obj = 0;
+
+            if (n == 0 || ilen == 0) {
+                fputs(",\"display_kind\":\"empty\",\"string_value\":null,"
+                    "\"hex_value\":null,\"values\":[],\"values_truncated\":false", fp);
+            } else {
+                uint64_t read_n = n;
+                /* Cap allocation for huge arrays (e.g., txg_log_time) while reading all when small */
+                size_t total_bytes = (size_t)n * (size_t)ilen;
+                void *prop = NULL;
+                int lerr = ENOMEM;
+                if (total_bytes <= (4U << 20)) {
+                    prop = calloc(n, ilen);
+                    if (prop != NULL) {
+                        if (key64) {
+                            lerr = zap_lookup_uint64(os, obj_id,
+                                (const uint64_t *)attrp->za_name, 1,
+                                ilen, n, prop);
+                        } else {
+                            lerr = zap_lookup(os, obj_id, attrp->za_name,
+                                ilen, n, prop);
+                        }
+                    }
+                }
+
+                if (lerr != 0 || prop == NULL) {
+                    free(prop);
+                    fputs(",\"display_kind\":\"integers\",\"string_value\":null,"
+                        "\"hex_value\":null,\"values\":[", fp);
+                    fprintf(fp, "\"%" PRIu64 "\"", attrp->za_first_integer);
+                    fprintf(fp, "],\"values_truncated\":%s",
+                        n > 1 ? "true" : "false");
+                } else if (ilen == 1 && !key64) {
+                    const uint8_t *bytes = (const uint8_t *)prop;
+                    if (vz_is_binary_zap_key(attrp->za_name) ||
+                        !vz_is_printable_cstr(bytes, (size_t)n)) {
+                        size_t dump_len = n > 256 ? 256 : (size_t)n;
+                        fputs(",\"display_kind\":\"hex\",\"string_value\":null,"
+                            "\"hex_value\":", fp);
+                        vz_json_write_hex_str(fp, bytes, dump_len);
+                        fprintf(fp, ",\"values\":[],\"values_truncated\":%s",
+                            n > dump_len ? "true" : "false");
+                    } else {
+                        /* Ensure NUL termination */
+                        char *s = malloc((size_t)n + 1);
+                        if (s != NULL) {
+                            memcpy(s, bytes, (size_t)n);
+                            s[n] = '\0';
+                            fputs(",\"display_kind\":\"string\",\"string_value\":", fp);
+                            vz_json_write_escaped_str(fp, s);
+                            free(s);
+                        } else {
+                            fputs(",\"display_kind\":\"string\",\"string_value\":\"\"", fp);
+                        }
+                        fputs(",\"hex_value\":null,\"values\":[],\"values_truncated\":false", fp);
+                    }
+                    free(prop);
+                } else {
+                    uint64_t emit_n = read_n > max_array_elems ? max_array_elems : read_n;
+                    fputs(",\"display_kind\":\"integers\",\"string_value\":null,"
+                        "\"hex_value\":null,\"values\":[", fp);
+                    for (uint64_t i = 0; i < emit_n; i++) {
+                        if (i > 0) fputc(',', fp);
+                        switch (ilen) {
+                        case 1:
+                            fprintf(fp, "\"%u\"", (unsigned)((const uint8_t *)prop)[i]);
+                            break;
+                        case 2:
+                            fprintf(fp, "\"%u\"", (unsigned)((const uint16_t *)prop)[i]);
+                            break;
+                        case 4:
+                            fprintf(fp, "\"%" PRIu32 "\"", ((const uint32_t *)prop)[i]);
+                            break;
+                        case 8:
+                            fprintf(fp, "\"%" PRIu64 "\"", ((const uint64_t *)prop)[i]);
+                            break;
+                        default:
+                            fputs("\"0\"", fp);
+                            break;
+                        }
+                    }
+                    fprintf(fp, "],\"values_truncated\":%s",
+                        read_n > emit_n ? "true" : "false");
+
+                    if (ilen == 8 && n == 1) {
+                        uint64_t first_val = ((const uint64_t *)prop)[0];
+                        vz_resolve_zap_link(type, objset_id, key_str, key64,
+                            ilen, n, first_val, &has_link, &link_objset, &link_obj);
+                    }
+                    free(prop);
+                }
+            }
+
+            if (has_link) {
+                fprintf(fp,
+                    ",\"link_objset_id\":\"%" PRIu64 "\",\"link_obj_id\":\"%" PRIu64 "\"}",
+                    link_objset, link_obj);
+            } else {
+                fputs(",\"link_objset_id\":null,\"link_obj_id\":null}", fp);
+            }
+        }
+        zap_cursor_fini(&zc);
+        zap_attribute_free(attrp);
+    }
+
+    if (total_entries < count)
+        total_entries = count;
+    fprintf(fp, "],\"total_entries\":\"%" PRIu64 "\",\"truncated\":%s}",
+        total_entries, truncated ? "true" : "false");
+}
+
+static void
+vz_write_packed_nvlist_payload_json(FILE *fp, objset_t *os, uint64_t obj_id,
+    const dmu_object_info_t *doi, const void *bonus, size_t bsize)
+{
+    uint64_t nvsize = 0;
+    if (bonus != NULL && bsize >= sizeof (uint64_t) &&
+        (doi->doi_bonus_type == DMU_OT_PACKED_NVLIST_SIZE ||
+         doi->doi_bonus_type == DMU_OT_FUID_SIZE)) {
+        memcpy(&nvsize, bonus, sizeof (nvsize));
+    }
+    if (nvsize == 0) {
+        nvsize = doi->doi_max_offset;
+    }
+
+    const uint64_t max_nvsize = 4ULL << 20;
+    if (nvsize == 0 || nvsize > max_nvsize) {
+        fprintf(fp,
+            "{\"kind\":\"packed_nvlist\",\"packed_size\":\"%" PRIu64 "\","
+            "\"error\":\"packed nvlist size %" PRIu64 " is empty or exceeds limit\","
+            "\"value\":null}",
+            nvsize, nvsize);
+        return;
+    }
+
+    char *packed = malloc((size_t)nvsize);
+    if (packed == NULL) {
+        fputs("{\"kind\":\"packed_nvlist\",\"packed_size\":\"0\","
+            "\"error\":\"out of memory\",\"value\":null}", fp);
+        return;
+    }
+
+    int err = dmu_read(os, obj_id, 0, nvsize, packed, DMU_READ_PREFETCH);
+    if (err != 0) {
+        free(packed);
+        fprintf(fp,
+            "{\"kind\":\"packed_nvlist\",\"packed_size\":\"%" PRIu64 "\","
+            "\"error\":\"dmu_read failed (%d)\",\"value\":null}",
+            nvsize, err);
+        return;
+    }
+
+    nvlist_t *nvl = NULL;
+    err = nvlist_unpack(packed, (size_t)nvsize, &nvl, 0);
+    free(packed);
+    if (err != 0 || nvl == NULL) {
+        fprintf(fp,
+            "{\"kind\":\"packed_nvlist\",\"packed_size\":\"%" PRIu64 "\","
+            "\"error\":\"nvlist_unpack failed (%d)\",\"value\":null}",
+            nvsize, err);
+        return;
+    }
+
+    fprintf(fp, "{\"kind\":\"packed_nvlist\",\"packed_size\":\"%" PRIu64 "\",\"error\":null,\"value\":",
+        nvsize);
+    vz_nvlist_write_json(fp, nvl);
+    fputc('}', fp);
+    nvlist_free(nvl);
+}
+
+static void
+vz_write_bpobj_payload_json(FILE *fp, objset_t *os, uint64_t obj_id,
+    const dmu_object_info_t *doi, const void *bonus, size_t bsize)
+{
+    uint64_t num_blkptrs = 0;
+    uint64_t bpo_bytes = 0;
+    uint64_t bpo_comp = 0;
+    uint64_t bpo_uncomp = 0;
+    uint64_t bpo_subobjs = 0;
+    uint64_t bpo_num_subobjs = 0;
+    uint64_t bpo_num_freed = 0;
+    boolean_t has_hdr = B_FALSE;
+
+    if (bonus != NULL && doi->doi_bonus_type == DMU_OT_BPOBJ_HDR &&
+        bsize >= BPOBJ_SIZE_V0) {
+        const bpobj_phys_t *bpop = (const bpobj_phys_t *)bonus;
+        has_hdr = B_TRUE;
+        num_blkptrs = bpop->bpo_num_blkptrs;
+        bpo_bytes = bpop->bpo_bytes;
+        if (bsize >= BPOBJ_SIZE_V1) {
+            bpo_comp = bpop->bpo_comp;
+            bpo_uncomp = bpop->bpo_uncomp;
+        }
+        if (bsize >= BPOBJ_SIZE_V2) {
+            bpo_subobjs = bpop->bpo_subobjs;
+            bpo_num_subobjs = bpop->bpo_num_subobjs;
+        }
+        if (bsize >= sizeof (*bpop)) {
+            bpo_num_freed = bpop->bpo_num_freed;
+        }
+    } else if (doi->doi_fill_count > 0 && doi->doi_max_offset >= sizeof (blkptr_t)) {
+        num_blkptrs = doi->doi_max_offset / sizeof (blkptr_t);
+    }
+
+    const uint64_t max_bps = 256;
+    uint64_t read_count = num_blkptrs > max_bps ? max_bps : num_blkptrs;
+    boolean_t truncated = (num_blkptrs > max_bps) ? B_TRUE : B_FALSE;
+
+    fprintf(fp,
+        "{\"kind\":\"bpobj\",\"has_header\":%s,"
+        "\"total_blkptrs\":\"%" PRIu64 "\","
+        "\"bytes\":\"%" PRIu64 "\",\"comp\":\"%" PRIu64 "\",\"uncomp\":\"%" PRIu64 "\","
+        "\"subobjs_obj\":\"%" PRIu64 "\",\"num_subobjs\":\"%" PRIu64 "\","
+        "\"num_freed\":\"%" PRIu64 "\",\"truncated\":%s,\"blkptrs\":[",
+        has_hdr ? "true" : "false",
+        num_blkptrs,
+        bpo_bytes, bpo_comp, bpo_uncomp,
+        bpo_subobjs, bpo_num_subobjs,
+        bpo_num_freed,
+        truncated ? "true" : "false");
+
+    boolean_t first = B_TRUE;
+    for (uint64_t i = 0; i < read_count; i++) {
+        blkptr_t raw_bp;
+        if (dmu_read(os, obj_id, i * sizeof (blkptr_t), sizeof (blkptr_t),
+            &raw_bp, DMU_READ_NO_PREFETCH) != 0) {
+            break;
+        }
+        if (!has_hdr && BP_IS_HOLE(&raw_bp) && BP_GET_BIRTH(&raw_bp) == 0)
+            continue;
+        if (!first) fputc(',', fp);
+        first = B_FALSE;
+        vz_blkptr_t decoded;
+        vz_decode_blkptr(&raw_bp, &decoded);
+        vz_blkptr_write_json(fp, &decoded);
+    }
+
+    fputs("]}", fp);
+}
+
+static void
+vz_write_u64_array_payload_json(FILE *fp, objset_t *os, uint64_t obj_id,
+    const dmu_object_info_t *doi, const char *kind, boolean_t trim_trailing_zeros)
+{
+    uint64_t total_count = doi->doi_max_offset / sizeof (uint64_t);
+    const uint64_t max_elems = 512;
+    uint64_t read_count = total_count > max_elems ? max_elems : total_count;
+    boolean_t truncated = (total_count > max_elems) ? B_TRUE : B_FALSE;
+
+    uint64_t *arr = NULL;
+    uint64_t valid_count = 0;
+    if (read_count > 0) {
+        arr = calloc((size_t)read_count, sizeof (uint64_t));
+        if (arr != NULL) {
+            if (dmu_read(os, obj_id, 0, read_count * sizeof (uint64_t),
+                arr, DMU_READ_NO_PREFETCH) == 0) {
+                valid_count = read_count;
+                if (trim_trailing_zeros) {
+                    while (valid_count > 0 && arr[valid_count - 1] == 0)
+                        valid_count--;
+                }
+            }
+        }
+    }
+
+    fprintf(fp, "{\"kind\":");
+    vz_json_write_escaped_str(fp, kind);
+    fprintf(fp, ",\"total_count\":\"%" PRIu64 "\",\"truncated\":%s,\"values\":[",
+        trim_trailing_zeros && !truncated ? valid_count : total_count,
+        truncated ? "true" : "false");
+
+    for (uint64_t i = 0; i < valid_count; i++) {
+        if (i > 0) fputc(',', fp);
+        fprintf(fp, "\"%" PRIu64 "\"", arr[i]);
+    }
+    fputs("],\"values_hex\":[", fp);
+    for (uint64_t i = 0; i < valid_count; i++) {
+        if (i > 0) fputc(',', fp);
+        fprintf(fp, "\"0x%016" PRIx64 "\"", arr[i]);
+    }
+    fputs("]}", fp);
+    free(arr);
+}
+
+static void
+vz_write_raw_preview_payload_json(FILE *fp, objset_t *os, uint64_t obj_id,
+    const dmu_object_info_t *doi)
+{
+    uint64_t total_size = doi->doi_max_offset;
+    const uint64_t max_preview = 4096;
+    uint64_t read_len = total_size > max_preview ? max_preview : total_size;
+
+    uint8_t *buf = NULL;
+    size_t actual_len = 0;
+    if (read_len > 0 && doi->doi_fill_count > 0) {
+        buf = calloc(1, (size_t)read_len);
+        if (buf != NULL) {
+            if (dmu_read(os, obj_id, 0, read_len, buf, DMU_READ_NO_PREFETCH) == 0) {
+                actual_len = (size_t)read_len;
+            }
+        }
+    }
+
+    fprintf(fp,
+        "{\"kind\":\"raw_preview\",\"total_size\":\"%" PRIu64 "\","
+        "\"preview_len\":%zu,\"hex\":",
+        total_size, actual_len);
+    vz_json_write_hex_str(fp, buf, actual_len);
+    fputc('}', fp);
+    free(buf);
+}
+
+static void
+vz_write_object_payload_json(FILE *fp, objset_t *os, uint64_t objset_id,
+    uint64_t obj_id, const dmu_object_info_t *doi, boolean_t is_encrypted_data,
+    const void *bonus, size_t bsize)
+{
+    if (is_encrypted_data) {
+        fputs("{\"kind\":\"encrypted\"}", fp);
+        return;
+    }
+
+    dmu_object_type_t type = doi->doi_type;
+
+    if (type == DMU_OT_DIRECTORY_CONTENTS) {
+        vz_write_zpl_dir_payload_json(fp, os, obj_id);
+        return;
+    }
+    if (type == DMU_OT_SA_ATTR_REGISTRATION) {
+        vz_write_sa_attr_reg_payload_json(fp, os, obj_id);
+        return;
+    }
+    if (type == DMU_OT_SA_ATTR_LAYOUTS) {
+        vz_write_sa_attr_layouts_payload_json(fp, os, obj_id);
+        return;
+    }
+    if (DMU_OT_IS_VALID(type) && DMU_OT_BYTESWAP(type) == DMU_BSWAP_ZAP) {
+        vz_write_zap_payload_json(fp, os, objset_id, obj_id, type);
+        return;
+    }
+    if (type == DMU_OT_PACKED_NVLIST || type == DMU_OT_FUID) {
+        vz_write_packed_nvlist_payload_json(fp, os, obj_id, doi, bonus, bsize);
+        return;
+    }
+    if (type == DMU_OT_BPOBJ) {
+        vz_write_bpobj_payload_json(fp, os, obj_id, doi, bonus, bsize);
+        return;
+    }
+    if (type == DMU_OT_BPOBJ_SUBOBJ) {
+        vz_write_u64_array_payload_json(fp, os, obj_id, doi, "bpobj_subobjs", B_TRUE);
+        return;
+    }
+    if (type == DMU_OT_OBJECT_ARRAY) {
+        vz_write_u64_array_payload_json(fp, os, obj_id, doi, "object_array", B_TRUE);
+        return;
+    }
+    if (type == DMU_OT_UINT64_OTHER ||
+        (DMU_OT_IS_VALID(type) && (type & DMU_OT_NEWTYPE) &&
+         DMU_OT_BYTESWAP(type) == DMU_BSWAP_UINT64)) {
+        vz_write_u64_array_payload_json(fp, os, obj_id, doi, "uint64_array", B_FALSE);
+        return;
+    }
+    if (type == DMU_OT_PLAIN_FILE_CONTENTS ||
+        type == DMU_OT_ZVOL ||
+        type == DMU_OT_PLAIN_OTHER ||
+        type == DMU_OT_SPA_HISTORY ||
+        type == DMU_OT_ACL ||
+        type == DMU_OT_OLDACL ||
+        type == DMU_OT_SYSACL ||
+        (DMU_OT_IS_VALID(type) && (type & DMU_OT_NEWTYPE) &&
+         DMU_OT_BYTESWAP(type) == DMU_BSWAP_UINT8)) {
+        vz_write_raw_preview_payload_json(fp, os, obj_id, doi);
+        return;
+    }
+
+    fputs("{\"kind\":\"none\"}", fp);
 }
 
 static int
@@ -698,15 +1483,15 @@ vz_write_dnode_json(FILE *fp, objset_t *os, uint64_t obj_id,
         fputs(",\"bonus_hex\":", fp);
         if (!encrypted_bonus && bonus != NULL && bsize > 0) {
             size_t dump_len = bsize > 512 ? 512 : bsize;
-            const uint8_t *bytes = (const uint8_t *)bonus;
-            fputc('"', fp);
-            for (size_t i = 0; i < dump_len; i++) {
-                fprintf(fp, "%02x", bytes[i]);
-            }
-            fputc('"', fp);
+            vz_json_write_hex_str(fp, (const uint8_t *)bonus, dump_len);
         } else {
             fputs("null", fp);
         }
+
+        fputs(",\"payload\":", fp);
+        vz_write_object_payload_json(fp, os, dmu_objset_id(os), obj_id, &doi,
+            is_encrypted_data, encrypted_bonus ? NULL : bonus,
+            encrypted_bonus ? 0 : bsize);
     }
 
     fputc('}', fp);
@@ -904,22 +1689,6 @@ vz_objset_get_object_json(
 
     *out_json = buf;
     return (0);
-}
-
-static const char *
-vz_dirent_type_name(uint64_t dtype)
-{
-    switch (dtype) {
-    case 1:  return ("FIFO");
-    case 2:  return ("Character Device");
-    case 4:  return ("Directory");
-    case 6:  return ("Block Device");
-    case 8:  return ("Regular File");
-    case 10: return ("Symbolic Link");
-    case 12: return ("Socket");
-    case 14: return ("Whiteout");
-    default: return ("Unknown");
-    }
 }
 
 typedef struct vz_path_step {

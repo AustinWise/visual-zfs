@@ -7,8 +7,9 @@ use serde_json::Value;
 
 use crate::error::ZpoolError;
 use crate::models::{
-    pool_state_name, DiscoveredPool, LabelInspection, ObjectDetailResponse, ObjectListResponse,
-    PathResolveResponse, PoolDatasetsResponse, PoolListResponse, PoolSummary, VdevTreeResponse,
+    pool_state_name, BlockReadResponse, DiscoveredPool, LabelInspection, ObjectBlocksResponse,
+    ObjectDetailResponse, ObjectListResponse, PathResolveResponse, PoolDatasetsResponse,
+    PoolListResponse, PoolSummary, ReadDvaBlockParams, ReadObjectBlockParams, VdevTreeResponse,
 };
 use crate::runtime::{
     discover_pools_raw, read_labels_raw, LibzpoolGuard, SpaHandle, DEFAULT_ARC_MAX_BYTES,
@@ -98,6 +99,32 @@ enum WorkerCmd {
         search_dir: Option<String>,
         cachefile: Option<String>,
         reply: Sender<Result<PathResolveResponse, ZpoolError>>,
+    },
+    GetObjectBlocks {
+        name: String,
+        objset_id: u64,
+        obj_id: u64,
+        parent: Option<(u8, u64)>,
+        offset: u32,
+        limit: u32,
+        include_holes: bool,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+        reply: Sender<Result<ObjectBlocksResponse, ZpoolError>>,
+    },
+    ReadObjectBlock {
+        name: String,
+        params: ReadObjectBlockParams,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+        reply: Sender<Result<BlockReadResponse, ZpoolError>>,
+    },
+    ReadDvaBlock {
+        name: String,
+        params: ReadDvaBlockParams,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+        reply: Sender<Result<BlockReadResponse, ZpoolError>>,
     },
     ReadLabels {
         path: String,
@@ -270,6 +297,61 @@ impl PoolManager {
                                 &name,
                                 objset_id,
                                 &path,
+                                search_dir.as_deref(),
+                                cachefile.as_deref(),
+                            );
+                            let _ = reply.send(res);
+                        }
+                        WorkerCmd::GetObjectBlocks {
+                            name,
+                            objset_id,
+                            obj_id,
+                            parent,
+                            offset,
+                            limit,
+                            include_holes,
+                            search_dir,
+                            cachefile,
+                            reply,
+                        } => {
+                            let res = state.get_object_blocks(
+                                &name,
+                                objset_id,
+                                obj_id,
+                                parent,
+                                offset,
+                                limit,
+                                include_holes,
+                                search_dir.as_deref(),
+                                cachefile.as_deref(),
+                            );
+                            let _ = reply.send(res);
+                        }
+                        WorkerCmd::ReadObjectBlock {
+                            name,
+                            params,
+                            search_dir,
+                            cachefile,
+                            reply,
+                        } => {
+                            let res = state.read_object_block(
+                                &name,
+                                &params,
+                                search_dir.as_deref(),
+                                cachefile.as_deref(),
+                            );
+                            let _ = reply.send(res);
+                        }
+                        WorkerCmd::ReadDvaBlock {
+                            name,
+                            params,
+                            search_dir,
+                            cachefile,
+                            reply,
+                        } => {
+                            let res = state.read_dva_block(
+                                &name,
+                                &params,
                                 search_dir.as_deref(),
                                 cachefile.as_deref(),
                             );
@@ -463,6 +545,77 @@ impl PoolManager {
                 name,
                 objset_id,
                 path,
+                search_dir,
+                cachefile,
+                reply,
+            })
+            .map_err(|_| ZpoolError::WorkerClosed)?;
+        rx.recv().map_err(|_| ZpoolError::WorkerClosed)?
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn get_object_blocks(
+        &self,
+        name: String,
+        objset_id: u64,
+        obj_id: u64,
+        parent: Option<(u8, u64)>,
+        offset: u32,
+        limit: u32,
+        include_holes: bool,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+    ) -> Result<ObjectBlocksResponse, ZpoolError> {
+        let (reply, rx) = mpsc::channel();
+        self.tx
+            .send(WorkerCmd::GetObjectBlocks {
+                name,
+                objset_id,
+                obj_id,
+                parent,
+                offset,
+                limit,
+                include_holes,
+                search_dir,
+                cachefile,
+                reply,
+            })
+            .map_err(|_| ZpoolError::WorkerClosed)?;
+        rx.recv().map_err(|_| ZpoolError::WorkerClosed)?
+    }
+
+    pub fn read_object_block(
+        &self,
+        name: String,
+        params: ReadObjectBlockParams,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+    ) -> Result<BlockReadResponse, ZpoolError> {
+        let (reply, rx) = mpsc::channel();
+        self.tx
+            .send(WorkerCmd::ReadObjectBlock {
+                name,
+                params,
+                search_dir,
+                cachefile,
+                reply,
+            })
+            .map_err(|_| ZpoolError::WorkerClosed)?;
+        rx.recv().map_err(|_| ZpoolError::WorkerClosed)?
+    }
+
+    pub fn read_dva_block(
+        &self,
+        name: String,
+        params: ReadDvaBlockParams,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+    ) -> Result<BlockReadResponse, ZpoolError> {
+        let (reply, rx) = mpsc::channel();
+        self.tx
+            .send(WorkerCmd::ReadDvaBlock {
+                name,
+                params,
                 search_dir,
                 cachefile,
                 reply,
@@ -864,6 +1017,47 @@ impl WorkerState {
     ) -> Result<PathResolveResponse, ZpoolError> {
         let session = self.ensure_open(name, search_dir, cachefile)?;
         session.spa.resolve_path(objset_id, path)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn get_object_blocks(
+        &mut self,
+        name: &str,
+        objset_id: u64,
+        obj_id: u64,
+        parent: Option<(u8, u64)>,
+        offset: u32,
+        limit: u32,
+        include_holes: bool,
+        search_dir: Option<&str>,
+        cachefile: Option<&str>,
+    ) -> Result<ObjectBlocksResponse, ZpoolError> {
+        let session = self.ensure_open(name, search_dir, cachefile)?;
+        session
+            .spa
+            .get_object_blocks(objset_id, obj_id, parent, offset, limit, include_holes)
+    }
+
+    fn read_object_block(
+        &mut self,
+        name: &str,
+        params: &ReadObjectBlockParams,
+        search_dir: Option<&str>,
+        cachefile: Option<&str>,
+    ) -> Result<BlockReadResponse, ZpoolError> {
+        let session = self.ensure_open(name, search_dir, cachefile)?;
+        session.spa.read_object_block(params)
+    }
+
+    fn read_dva_block(
+        &mut self,
+        name: &str,
+        params: &ReadDvaBlockParams,
+        search_dir: Option<&str>,
+        cachefile: Option<&str>,
+    ) -> Result<BlockReadResponse, ZpoolError> {
+        let session = self.ensure_open(name, search_dir, cachefile)?;
+        session.spa.read_dva_block(params)
     }
 
     fn read_labels(&self, raw_path: &str) -> Result<LabelInspection, ZpoolError> {

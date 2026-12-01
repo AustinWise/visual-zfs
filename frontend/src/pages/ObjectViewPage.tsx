@@ -12,31 +12,10 @@ import {
 } from 'lucide-react';
 import { formatBytes, formatUtcTimestamp, useObjsetObject } from '../api/client';
 import { BlkptrCard } from '../components/BlkptrCard';
+import { BlockTree } from '../components/BlockTree';
+import { HexViewer } from '../components/HexViewer';
 import { ObjectLink, ObjsetLink } from '../components/ObjectLink';
-
-function formatHexPreview(hex: string): string {
-  const lines: string[] = [];
-  const totalBytes = hex.length / 2;
-  for (let offset = 0; offset < totalBytes; offset += 16) {
-    const chunkHex: string[] = [];
-    let ascii = '';
-    for (let i = 0; i < 16; i++) {
-      if (offset + i < totalBytes) {
-        const byteHex = hex.slice((offset + i) * 2, (offset + i) * 2 + 2);
-        chunkHex.push(byteHex);
-        const code = parseInt(byteHex, 16);
-        ascii += code >= 0x20 && code <= 0x7e ? String.fromCharCode(code) : '.';
-      } else {
-        chunkHex.push('  ');
-        ascii += ' ';
-      }
-    }
-    const left = chunkHex.slice(0, 8).join(' ');
-    const right = chunkHex.slice(8).join(' ');
-    lines.push(`${offset.toString(16).padStart(4, '0')}  ${left}  ${right}  |${ascii}|`);
-  }
-  return lines.join('\n');
-}
+import { ObjectPayloadViewer } from '../components/ObjectPayloadViewer';
 
 export function ObjectViewPage() {
   const { pool, objsetId, objId } = useParams<{
@@ -263,6 +242,14 @@ export function ObjectViewPage() {
           </span>
         )}
       </div>
+
+      {/* Primary Dnode Typed Payload Viewer */}
+      <ObjectPayloadViewer
+        pool={pool}
+        objsetId={os.id}
+        typeName={obj.type_name}
+        payload={obj.payload}
+      />
 
       {/* Decoded DSL Directory Bonus (MOS) */}
       {obj.dsl_dir_bonus && (
@@ -517,6 +504,9 @@ export function ObjectViewPage() {
         </div>
       )}
 
+      {/* Interactive Expandable Block Tree (zdb -ddddd) */}
+      <BlockTree pool={pool} objsetId={os.id} objId={obj.display_id} />
+
       {/* Root Block Pointers (dn_blkptr[]) */}
       <div className="card">
         <div className="card-header">
@@ -533,6 +523,12 @@ export function ObjectViewPage() {
               bp={bp}
               poolName={pool}
               title={`dn_blkptr[${idx}]`}
+              objectBlockRef={{
+                objsetId: os.id,
+                objId: obj.display_id,
+                level: Math.max(0, obj.indirection - 1),
+                blkid: String(idx),
+              }}
             />
           ))}
           {obj.spill_blkptr && (
@@ -540,6 +536,11 @@ export function ObjectViewPage() {
               bp={obj.spill_blkptr}
               poolName={pool}
               title="Spill Block Pointer (dn_spill)"
+              objectBlockRef={{
+                objsetId: os.id,
+                objId: obj.display_id,
+                isSpill: true,
+              }}
             />
           )}
           {obj.blkptrs.length === 0 && (
@@ -565,21 +566,12 @@ export function ObjectViewPage() {
             </button>
           </div>
           {showRawBonus && (
-            <pre
-              className="mono"
-              style={{
-                margin: 0,
-                padding: '10px 12px',
-                background: 'var(--bg-canvas)',
-                border: '1px solid var(--border)',
-                borderRadius: 6,
-                fontSize: 12,
-                color: 'var(--text-secondary)',
-                overflowX: 'auto',
-              }}
-            >
-              {formatHexPreview(obj.bonus_hex)}
-            </pre>
+            <HexViewer
+              hex={obj.bonus_hex}
+              baseOffset={0}
+              totalSize={Number(obj.bonus_size) || obj.bonus_hex.length / 2}
+              maxHeight={320}
+            />
           )}
         </div>
       )}

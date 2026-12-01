@@ -6,11 +6,15 @@ mod runtime;
 pub use error::ZpoolError;
 pub use manager::{PoolManager, PoolManagerConfig};
 pub use models::{
-    parse_object_id, BlkptrInfo, BookmarkInfo, CloneRef, DatasetInfo, DiscoveredPool, DnodeDetail,
-    DnodeSummary, DslDatasetBonus, DslDirBonus, DslDirNode, DvaInfo, LabelInspection, MosSummary,
-    ObjectDetailResponse, ObjectListResponse, ObjsetSummary, PathResolveResponse, PathStep,
-    PoolDatasetsResponse, PoolFeatureInfo, PoolListResponse, PoolSummary, UberblockInfo,
-    UsedBreakdown, VdevLabelInfo, VdevNode, VdevTreeResponse,
+    parse_checksum_str, parse_object_id, parse_u64_flexible, parse_zdb_block_spec, BlkptrInfo,
+    BlockChecksumStatus, BlockReadResponse, BlockTreeEntry, BlockTreeParent, BlockVdevRef,
+    BookmarkInfo, CloneRef, ComputedChecksum, DatasetInfo, DiscoveredPool, DnodeDetail,
+    DnodeSummary, DslDatasetBonus, DslDirBonus, DslDirNode, DvaInfo, IndirectBlkptrEntry,
+    LabelInspection, MosSummary, ObjectBlocksResponse, ObjectDetailResponse, ObjectListResponse,
+    ObjectPayload, ObjsetSummary, PathResolveResponse, PathStep, PoolDatasetsResponse,
+    PoolFeatureInfo, PoolListResponse, PoolSummary, ReadDvaBlockParams, ReadObjectBlockParams,
+    SaAttrLayoutEntry, SaAttrRegEntry, UberblockInfo, UsedBreakdown, VdevLabelInfo, VdevNode,
+    VdevTreeResponse, ZapEntry, ZapStats, ZplDirEntry,
 };
 pub use runtime::DEFAULT_ARC_MAX_BYTES;
 
@@ -35,6 +39,30 @@ mod tests {
         assert_eq!(parse_object_id("-3").unwrap(), u64::MAX - 2);
         assert!(parse_object_id("-4").is_err());
         assert!(parse_object_id("abc").is_err());
+    }
+
+    #[test]
+    fn parse_block_helpers_work() {
+        assert_eq!(parse_u64_flexible("0x4000", false).unwrap(), 0x4000);
+        assert_eq!(parse_u64_flexible("16384", false).unwrap(), 16384);
+        assert_eq!(parse_u64_flexible("4f400", true).unwrap(), 0x4f400);
+
+        let ck = parse_checksum_str(
+            "000000837fed9e5c:0001033fbded56d3:0141060d4656d14f:27beee824e9aae62",
+        )
+        .unwrap();
+        assert_eq!(ck[0], 0x000000837fed9e5c);
+        assert_eq!(ck[3], 0x27beee824e9aae62);
+        assert!(parse_checksum_str("1234:5678").is_err());
+
+        let spec = parse_zdb_block_spec("0:4f400:4000/e00:dci").unwrap();
+        assert_eq!(spec.vdev_spec.as_deref(), Some("0"));
+        assert_eq!(spec.offset, 0x4f400);
+        assert_eq!(spec.lsize, 0x4000);
+        assert_eq!(spec.psize, 0xe00);
+        assert!(spec.decompress);
+        assert!(spec.verify_checksum);
+        assert!(spec.parse_indirect);
     }
 
     #[test]
@@ -466,7 +494,346 @@ mod tests {
             Err(ZpoolError::InvalidInput(_))
         ));
 
-        // 11. Close session
+        // --- Phase 3: Primary Dnode Payload Decoders, Block Trees & Block Reader ---
+
+        // 11. MOS Object Directory (obj 1, Fat ZAP)
+        let mos_objdir = manager
+            .get_object("test-pool".to_string(), 0, 1, None, None)
+            .expect("MOS obj 1 should load");
+        match &mos_objdir.object.payload {
+            ObjectPayload::Zap {
+                stats,
+                entries,
+                total_entries,
+                truncated,
+            } => {
+                assert!(!truncated);
+                assert_eq!(total_entries, "18");
+                let st = stats.as_ref().expect("Fat ZAP stats should be present");
+                assert!(!st.is_microzap);
+                assert_eq!(st.num_entries, "18");
+                assert_eq!(st.num_leafs, "2");
+                let root_ds = entries
+                    .iter()
+                    .find(|e| e.key == "root_dataset")
+                    .expect("root_dataset entry should exist");
+                assert_eq!(root_ds.values, vec!["32"]);
+                assert_eq!(root_ds.link_objset_id.as_deref(), Some("0"));
+                assert_eq!(root_ds.link_obj_id.as_deref(), Some("32"));
+                let salt = entries
+                    .iter()
+                    .find(|e| e.key == "org.illumos:checksum_salt")
+                    .expect("checksum_salt entry should exist");
+                assert_eq!(salt.display_kind, "hex");
+                assert!(salt.hex_value.as_deref().unwrap_or("").starts_with("f814ccb4"));
+            }
+            other => panic!("expected Zap payload for MOS obj 1, got {other:?}"),
+        }
+
+        // 12. MOS Packed NVList (obj 61)
+        let mos_config = manager
+            .get_object("test-pool".to_string(), 0, 61, None, None)
+            .expect("MOS obj 61 should load");
+        match &mos_config.object.payload {
+            ObjectPayload::PackedNvlist {
+                packed_size,
+                error,
+                value,
+            } => {
+                assert!(error.is_none());
+                assert!(packed_size.parse::<u64>().unwrap() > 0);
+                let nvl = value.as_ref().expect("nvlist value should unpack");
+                assert_eq!(nvl.get("name").and_then(|v| v.as_str()), Some("test-pool"));
+                assert_eq!(
+                    nvl.get("pool_guid").and_then(|v| v.as_str()),
+                    Some("8641574198018969262")
+                );
+            }
+            other => panic!("expected PackedNvlist for MOS obj 61, got {other:?}"),
+        }
+
+        // 13. MOS BPOBJ (obj 62), Object Array (obj 132), Uint64 Array (obj 136)
+        let mos_bpobj = manager
+            .get_object("test-pool".to_string(), 0, 62, None, None)
+            .expect("MOS obj 62 should load");
+        match &mos_bpobj.object.payload {
+            ObjectPayload::Bpobj {
+                has_header,
+                total_blkptrs,
+                blkptrs,
+                ..
+            } => {
+                assert!(has_header);
+                assert_eq!(total_blkptrs, "0");
+                assert!(blkptrs.is_empty());
+            }
+            other => panic!("expected Bpobj for MOS obj 62, got {other:?}"),
+        }
+
+        let mos_objarr = manager
+            .get_object("test-pool".to_string(), 0, 132, None, None)
+            .expect("MOS obj 132 should load");
+        match &mos_objarr.object.payload {
+            ObjectPayload::ObjectArray { values, .. } => {
+                assert_eq!(values, &vec!["138".to_string(), "137".to_string(), "135".to_string()]);
+            }
+            other => panic!("expected ObjectArray for MOS obj 132, got {other:?}"),
+        }
+
+        let mos_u64 = manager
+            .get_object("test-pool".to_string(), 0, 136, None, None)
+            .expect("MOS obj 136 should load");
+        assert!(matches!(mos_u64.object.payload, ObjectPayload::Uint64Array { .. }));
+
+        // 14. ZPL Directory (MicroZAP obj 34 & Fat ZAP obj 385), SA Registration (35), SA Layouts (36), Master Node (1), Plain File (2)
+        let subfs_root_dir = manager
+            .get_object("test-pool".to_string(), 388, 34, None, None)
+            .expect("sub-fs root dir 34 should load");
+        match &subfs_root_dir.object.payload {
+            ObjectPayload::ZplDir { stats, entries, .. } => {
+                assert!(stats.as_ref().unwrap().is_microzap);
+                assert_eq!(entries.len(), 3);
+                let sub_txt = entries.iter().find(|e| e.name == "sub.txt").unwrap();
+                assert_eq!(sub_txt.object_id, "2");
+                assert_eq!(sub_txt.dirent_type, "Regular File");
+                let fat_entry = entries.iter().find(|e| e.name == "fat-zap-dir").unwrap();
+                assert_eq!(fat_entry.object_id, "385");
+                assert_eq!(fat_entry.dirent_type, "Directory");
+            }
+            other => panic!("expected ZplDir for sub-fs obj 34, got {other:?}"),
+        }
+
+        match &fat_dir.object.payload {
+            ObjectPayload::ZplDir { stats, entries, .. } => {
+                assert!(!stats.as_ref().unwrap().is_microzap);
+                assert_eq!(entries.len(), 1);
+                assert_eq!(entries[0].object_id, "512");
+                assert_eq!(entries[0].dirent_type, "Regular File");
+            }
+            other => panic!("expected ZplDir for sub-fs obj 385, got {other:?}"),
+        }
+
+        let sa_reg = manager
+            .get_object("test-pool".to_string(), 388, 35, None, None)
+            .expect("SA attr registration obj 35 should load");
+        match &sa_reg.object.payload {
+            ObjectPayload::SaAttrReg { entries, .. } => {
+                assert_eq!(entries.len(), 22);
+                let mode_attr = entries.iter().find(|e| e.name == "ZPL_MODE").unwrap();
+                assert_eq!(mode_attr.length, 8);
+                assert_eq!(mode_attr.byteswap, 0);
+                assert_eq!(mode_attr.attr_num, 5);
+            }
+            other => panic!("expected SaAttrReg for obj 35, got {other:?}"),
+        }
+
+        let sa_layouts = manager
+            .get_object("test-pool".to_string(), 388, 36, None, None)
+            .expect("SA attr layouts obj 36 should load");
+        match &sa_layouts.object.payload {
+            ObjectPayload::SaAttrLayouts { entries, .. } => {
+                assert_eq!(entries.len(), 1);
+                assert_eq!(entries[0].layout_id, "2");
+                assert_eq!(
+                    entries[0].attrs,
+                    vec![5, 6, 4, 12, 13, 7, 11, 0, 1, 2, 3, 8, 21, 16, 19]
+                );
+            }
+            other => panic!("expected SaAttrLayouts for obj 36, got {other:?}"),
+        }
+
+        let master_node = manager
+            .get_object("test-pool".to_string(), 388, 1, None, None)
+            .expect("ZFS master node obj 1 should load");
+        match &master_node.object.payload {
+            ObjectPayload::Zap { entries, .. } => {
+                let root_entry = entries.iter().find(|e| e.key == "ROOT").unwrap();
+                assert_eq!(root_entry.values, vec!["34"]);
+                assert_eq!(root_entry.link_objset_id.as_deref(), Some("388"));
+                assert_eq!(root_entry.link_obj_id.as_deref(), Some("34"));
+            }
+            other => panic!("expected Zap for master node obj 1, got {other:?}"),
+        }
+
+        let plain_file = manager
+            .get_object("test-pool".to_string(), 388, 2, None, None)
+            .expect("plain file obj 2 should load");
+        match &plain_file.object.payload {
+            ObjectPayload::RawPreview {
+                total_size,
+                preview_len,
+                hex,
+            } => {
+                assert_eq!(total_size, "512");
+                assert_eq!(*preview_len, 512);
+                assert_eq!(hex.len(), 1024);
+            }
+            other => panic!("expected RawPreview for obj 2, got {other:?}"),
+        }
+
+        // Special object -1 ZAP payload
+        match &userused.object.payload {
+            ObjectPayload::Zap { entries, .. } => {
+                assert_eq!(entries.len(), 2);
+            }
+            other => panic!("expected Zap for special obj -1, got {other:?}"),
+        }
+
+        // 15. Lazy Indirect Block Tree Traversal (`zdb -ddddd`)
+        // 15a. sub-fs obj 385 (L1 -> 2 L0 blocks)
+        let fat_root_blocks = manager
+            .get_object_blocks("test-pool".to_string(), 388, 385, None, 0, 128, false, None, None)
+            .expect("obj 385 root blocks should load");
+        assert_eq!(fat_root_blocks.nlevels, 2);
+        assert_eq!(fat_root_blocks.level, 1);
+        assert_eq!(fat_root_blocks.entries.len(), 1);
+        assert!(fat_root_blocks.entries[0].has_children);
+        assert_eq!(fat_root_blocks.entries[0].bp.dvas[0].offset_hex, "0x50400");
+
+        let fat_l0_blocks = manager
+            .get_object_blocks(
+                "test-pool".to_string(),
+                388,
+                385,
+                Some((1, 0)),
+                0,
+                128,
+                false,
+                None,
+                None,
+            )
+            .expect("obj 385 L1 children should load");
+        assert_eq!(fat_l0_blocks.level, 0);
+        assert!(!fat_l0_blocks.fill_mismatch);
+        assert_eq!(fat_l0_blocks.entries.len(), 2);
+        assert_eq!(fat_l0_blocks.entries[0].logical_offset_hex, "0x0");
+        assert_eq!(fat_l0_blocks.entries[0].bp.dvas[0].offset_hex, "0x4f200");
+        assert_eq!(fat_l0_blocks.entries[1].logical_offset_hex, "0x4000");
+        assert_eq!(fat_l0_blocks.entries[1].bp.dvas[0].offset_hex, "0x4f400");
+
+        // 15b. Multi-level (6-level) meta dnode in test-pool (objset 54, obj 0): L5 -> ... -> L0
+        let ds54_l0 = manager
+            .get_object_blocks(
+                "test-pool".to_string(),
+                54,
+                0,
+                Some((1, 0)),
+                0,
+                128,
+                false,
+                None,
+                None,
+            )
+            .expect("objset 54 meta dnode L1->L0 should load");
+        assert_eq!(ds54_l0.level, 0);
+        assert!(!ds54_l0.fill_mismatch);
+        assert_eq!(ds54_l0.entries.len(), 3);
+        assert_eq!(ds54_l0.entries[0].bp.dvas[0].offset_hex, "0x1c800");
+        assert_eq!(ds54_l0.entries[1].logical_offset_hex, "0x4000");
+        assert_eq!(ds54_l0.entries[2].logical_offset_hex, "0x10000");
+
+        // 16. Object Block Reading (Compressed + Embedded + Indirect) with Checksum Verification
+        let read_fat_l0 = manager
+            .read_object_block(
+                "test-pool".to_string(),
+                ReadObjectBlockParams {
+                    objset_id: 388,
+                    obj_id: 385,
+                    is_spill: false,
+                    level: 0,
+                    blkid: 1,
+                    parse_indirect: false,
+                    view_offset: 0,
+                    view_len: 65536,
+                },
+                None,
+                None,
+            )
+            .expect("read obj 385 L0 blkid 1 should succeed");
+        assert_eq!(read_fat_l0.raw_size, "3584");
+        assert_eq!(read_fat_l0.decompressed_size, "16384");
+        assert!(read_fat_l0.decompressed);
+        assert_eq!(read_fat_l0.compress_used, "lz4");
+        assert_eq!(read_fat_l0.checksum.verified, Some(true));
+        assert_eq!(
+            read_fat_l0.checksum.computed.as_deref(),
+            Some("000000837fed9e5c:0001033fbded56d3:0141060d4656d14f:27beee824e9aae62")
+        );
+        assert_eq!(read_fat_l0.raw_hex_len, 3584);
+        assert_eq!(read_fat_l0.decompressed_hex_len, 16384);
+
+        // Indirect block read auto-parses child blkptrs
+        let read_fat_l1 = manager
+            .read_object_block(
+                "test-pool".to_string(),
+                ReadObjectBlockParams {
+                    objset_id: 388,
+                    obj_id: 385,
+                    is_spill: false,
+                    level: 1,
+                    blkid: 0,
+                    parse_indirect: true,
+                    view_offset: 0,
+                    view_len: 4096,
+                },
+                None,
+                None,
+            )
+            .expect("read obj 385 L1 blkid 0 should succeed");
+        assert_eq!(read_fat_l1.checksum.verified, Some(true));
+        assert_eq!(read_fat_l1.indirect_blkptrs.len(), 2);
+
+        // Embedded block read (sub-fs obj 2 = /sub.txt)
+        let read_embedded = manager
+            .read_object_block(
+                "test-pool".to_string(),
+                ReadObjectBlockParams {
+                    objset_id: 388,
+                    obj_id: 2,
+                    is_spill: false,
+                    level: 0,
+                    blkid: 0,
+                    parse_indirect: false,
+                    view_offset: 0,
+                    view_len: 4096,
+                },
+                None,
+                None,
+            )
+            .expect("read embedded block obj 2 should succeed");
+        assert!(read_embedded.is_embedded);
+        assert!(read_embedded.decompressed);
+        assert_eq!(read_embedded.decompressed_size, "512");
+        assert_eq!(read_embedded.decompressed_hex_len, 512);
+
+        // 17. Standalone `zdb -R` DVA Block Read (auto-decompress + multi-checksum + indirect)
+        let dva_params = parse_zdb_block_spec("0:4f400:4000/e00:dc").unwrap();
+        let read_dva = manager
+            .read_dva_block("test-pool".to_string(), dva_params, None, None)
+            .expect("zdb -R DVA read should succeed");
+        assert_eq!(read_dva.raw_size, "3584");
+        assert_eq!(read_dva.decompressed_size, "16384");
+        assert!(read_dva.decompressed);
+        assert_eq!(read_dva.compress_used, "lz4");
+        let f4 = read_dva
+            .checksum
+            .computed_all
+            .iter()
+            .find(|c| c.algorithm == "fletcher4")
+            .expect("fletcher4 should be computed");
+        assert_eq!(
+            f4.value,
+            "000000837fed9e5c:0001033fbded56d3:0141060d4656d14f:27beee824e9aae62"
+        );
+
+        let dva_indirect_params = parse_zdb_block_spec("0:50400:20000/400:di").unwrap();
+        let read_dva_ind = manager
+            .read_dva_block("test-pool".to_string(), dva_indirect_params, None, None)
+            .expect("zdb -R indirect DVA read should succeed");
+        assert!(read_dva_ind.decompressed);
+        assert_eq!(read_dva_ind.indirect_blkptrs.len(), 2);
+
+        // 18. Close session
         let closed = manager
             .close_pool("test-pool".to_string())
             .expect("close_pool should succeed");

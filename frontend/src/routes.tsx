@@ -1,5 +1,6 @@
 import { createBrowserRouter } from 'react-router-dom';
 import { AppLayout } from './components/AppLayout';
+import { BlockInspectorPage } from './pages/BlockInspectorPage';
 import { DatasetsPage } from './pages/DatasetsPage';
 import { HomePage } from './pages/HomePage';
 import { LabelsPage } from './pages/LabelsPage';
@@ -18,6 +19,7 @@ export const router = createBrowserRouter([
       { path: 'pools/:pool/vdevs', element: <VdevTopologyPage /> },
       { path: 'pools/:pool/labels', element: <LabelsPage /> },
       { path: 'pools/:pool/datasets', element: <DatasetsPage /> },
+      { path: 'pools/:pool/blocks', element: <BlockInspectorPage /> },
       { path: 'pools/:pool/objsets/:objsetId', element: <ObjsetPage /> },
       { path: 'pools/:pool/objsets/:objsetId/objects/:objId', element: <ObjectViewPage /> },
       { path: 'labels', element: <LabelsPage /> },

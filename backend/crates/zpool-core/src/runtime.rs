@@ -3,7 +3,8 @@ use std::ptr;
 
 use serde_json::Value;
 use zpool_sys::{
-    vz_blkptr_t, vz_discover_pools_json, vz_fini, vz_free_str, vz_init,
+    vz_blkptr_t, vz_block_read_dva_json, vz_block_read_dva_opts_t, vz_block_read_object_json,
+    vz_discover_pools_json, vz_fini, vz_free_str, vz_init, vz_objset_get_blocks_json,
     vz_objset_get_object_json, vz_objset_list_objects_json, vz_objset_resolve_path_json,
     vz_pool_info_t, vz_read_labels_json, vz_spa_close, vz_spa_get_datasets_json,
     vz_spa_get_summary, vz_spa_get_vdev_tree_json, vz_spa_open, vz_spa_t, vz_uberblock_t,
@@ -11,9 +12,9 @@ use zpool_sys::{
 
 use crate::error::ZpoolError;
 use crate::models::{
-    pool_state_name, BlkptrInfo, DvaInfo, LabelInspection, ObjectDetailResponse,
-    ObjectListResponse, PathResolveResponse, PoolDatasetsResponse, PoolSummary, UberblockInfo,
-    VdevTreeResponse,
+    pool_state_name, BlkptrInfo, BlockReadResponse, DvaInfo, LabelInspection, ObjectBlocksResponse,
+    ObjectDetailResponse, ObjectListResponse, PathResolveResponse, PoolDatasetsResponse,
+    PoolSummary, ReadDvaBlockParams, ReadObjectBlockParams, UberblockInfo, VdevTreeResponse,
 };
 
 /// Default ARC cap (256 MiB), matching OpenZFS `zdb`.
@@ -293,6 +294,159 @@ impl SpaHandle {
                 unsafe { vz_free_str(json_ptr) };
             }
             return Err(map_errno(rc, posix_path, &err_buf, false));
+        }
+
+        let json_str = take_c_string(json_ptr);
+        Ok(serde_json::from_str(&json_str)?)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn get_object_blocks(
+        &self,
+        objset_id: u64,
+        obj_id: u64,
+        parent: Option<(u8, u64)>,
+        offset: u32,
+        limit: u32,
+        include_holes: bool,
+    ) -> Result<ObjectBlocksResponse, ZpoolError> {
+        let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut err_buf = [0i8; 512];
+        let (has_parent, parent_level, parent_blkid) = match parent {
+            Some((lvl, bid)) => (1u8, lvl, bid),
+            None => (0u8, 0u8, 0u64),
+        };
+
+        let rc = unsafe {
+            vz_objset_get_blocks_json(
+                self.ptr,
+                objset_id,
+                obj_id,
+                has_parent,
+                parent_level,
+                parent_blkid,
+                offset,
+                limit,
+                u8::from(include_holes),
+                &mut json_ptr,
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+
+        if rc != 0 {
+            if !json_ptr.is_null() {
+                unsafe { vz_free_str(json_ptr) };
+            }
+            return Err(map_errno(
+                rc,
+                &format!("objset {objset_id} object {obj_id} blocks"),
+                &err_buf,
+                false,
+            ));
+        }
+
+        let json_str = take_c_string(json_ptr);
+        Ok(serde_json::from_str(&json_str)?)
+    }
+
+    pub fn read_object_block(
+        &self,
+        params: &ReadObjectBlockParams,
+    ) -> Result<BlockReadResponse, ZpoolError> {
+        let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut err_buf = [0i8; 512];
+
+        let rc = unsafe {
+            vz_block_read_object_json(
+                self.ptr,
+                params.objset_id,
+                params.obj_id,
+                u8::from(params.is_spill),
+                params.level,
+                params.blkid,
+                u8::from(params.parse_indirect),
+                params.view_offset,
+                params.view_len,
+                &mut json_ptr,
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+
+        if rc != 0 {
+            if !json_ptr.is_null() {
+                unsafe { vz_free_str(json_ptr) };
+            }
+            return Err(map_errno(
+                rc,
+                &format!(
+                    "objset {} object {} L{} blkid {}",
+                    params.objset_id, params.obj_id, params.level, params.blkid
+                ),
+                &err_buf,
+                false,
+            ));
+        }
+
+        let json_str = take_c_string(json_ptr);
+        Ok(serde_json::from_str(&json_str)?)
+    }
+
+    pub fn read_dva_block(
+        &self,
+        params: &ReadDvaBlockParams,
+    ) -> Result<BlockReadResponse, ZpoolError> {
+        let c_vdev = opt_cstring(params.vdev_spec.as_deref())?;
+        let mut raw_opts = vz_block_read_dva_opts_t {
+            vdev_id: params.vdev_id,
+            offset: params.offset,
+            psize: params.psize,
+            lsize: params.lsize,
+            decompress: u8::from(params.decompress),
+            verify_checksum: u8::from(params.verify_checksum),
+            parse_indirect: u8::from(params.parse_indirect),
+            has_compress_id: u8::from(params.compress_id.is_some()),
+            compress_id: params.compress_id.unwrap_or(0),
+            has_checksum_id: u8::from(params.checksum_id.is_some()),
+            checksum_id: params.checksum_id.unwrap_or(0),
+            has_expected_cksum: u8::from(params.expected_cksum.is_some()),
+            byteorder: u8::from(params.byteorder_le),
+            is_gang: u8::from(params.is_gang),
+            expected_cksum: params.expected_cksum.unwrap_or([0; 4]),
+            view_offset: params.view_offset,
+            view_len: params.view_len,
+            ..Default::default()
+        };
+
+        let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut err_buf = [0i8; 512];
+
+        let rc = unsafe {
+            vz_block_read_dva_json(
+                self.ptr,
+                c_vdev.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
+                &raw_opts as *const vz_block_read_dva_opts_t,
+                &mut json_ptr,
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+        let _ = &mut raw_opts;
+
+        if rc != 0 {
+            if !json_ptr.is_null() {
+                unsafe { vz_free_str(json_ptr) };
+            }
+            return Err(map_errno(
+                rc,
+                &format!(
+                    "dva {}:0x{:x}:0x{:x}",
+                    params.vdev_id, params.offset, params.psize
+                ),
+                &err_buf,
+                false,
+            ));
         }
 
         let json_str = take_c_string(json_ptr);

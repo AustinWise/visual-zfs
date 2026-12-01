@@ -225,6 +225,85 @@ int vz_objset_resolve_path_json(
     size_t err_buf_len
 );
 
+/*
+ * Lazy indirect/data block tree traversal for a dnode.
+ * When `has_parent == 0`, returns the dnode's root dn_blkptr[] (and spill_blkptr).
+ * When `has_parent != 0`, expands the indirect block at `(parent_level, parent_blkid)`
+ * and returns its child blkptrs paginated by `offset` and `limit`.
+ * Caller must free *out_json via vz_free_str().
+ */
+int vz_objset_get_blocks_json(
+    vz_spa_t *spa,
+    uint64_t objset_id,
+    uint64_t obj_id,
+    uint8_t has_parent,
+    uint8_t parent_level,
+    uint64_t parent_blkid,
+    uint32_t offset,
+    uint32_t limit,
+    uint8_t include_holes,
+    char **out_json,
+    char *err_buf,
+    size_t err_buf_len
+);
+
+typedef struct vz_block_read_dva_opts {
+    uint64_t vdev_id;
+    uint64_t offset;
+    uint64_t psize;
+    uint64_t lsize;
+    uint8_t  decompress;
+    uint8_t  verify_checksum;
+    uint8_t  parse_indirect;
+    uint8_t  has_compress_id;
+    uint8_t  compress_id;
+    uint8_t  has_checksum_id;
+    uint8_t  checksum_id;
+    uint8_t  has_expected_cksum;
+    uint8_t  byteorder;
+    uint8_t  is_gang;
+    uint8_t  _pad[6];
+    uint64_t expected_cksum[4];
+    uint64_t view_offset;
+    uint64_t view_len;
+} vz_block_read_dva_opts_t;
+
+/*
+ * Read raw and decompressed bytes (plus checksum verification and optional
+ * indirect blkptr parsing) for a specific block within a dnode's block tree
+ * (including embedded blocks and spill blocks).
+ * Caller must free *out_json via vz_free_str().
+ */
+int vz_block_read_object_json(
+    vz_spa_t *spa,
+    uint64_t objset_id,
+    uint64_t obj_id,
+    uint8_t is_spill,
+    uint8_t level,
+    uint64_t blkid,
+    uint8_t parse_indirect,
+    uint64_t view_offset,
+    uint64_t view_len,
+    char **out_json,
+    char *err_buf,
+    size_t err_buf_len
+);
+
+/*
+ * Read a block by explicit DVA (`vdev:offset:psize[:lsize]`, `zdb -R` style)
+ * or reconstructed blkptr metadata, with optional decompression, checksum
+ * computation/verification, and indirect blkptr parsing.
+ * Caller must free *out_json via vz_free_str().
+ */
+int vz_block_read_dva_json(
+    vz_spa_t *spa,
+    const char *vdev_spec,
+    const vz_block_read_dva_opts_t *opts,
+    char **out_json,
+    char *err_buf,
+    size_t err_buf_len
+);
+
 #ifdef __cplusplus
 }
 #endif

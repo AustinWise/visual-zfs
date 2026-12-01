@@ -431,6 +431,132 @@ pub struct DslDatasetBonus {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ZapStats {
+    pub is_microzap: bool,
+    pub block_size: String,
+    pub num_entries: String,
+    pub num_leafs: String,
+    pub num_blocks: String,
+    pub ptrtbl_len: String,
+    pub ptrtbl_zt_blk: String,
+    pub ptrtbl_zt_numblks: String,
+    pub ptrtbl_zt_shift: String,
+    pub block_type: String,
+    pub magic: String,
+    pub salt: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ZapEntry {
+    pub key: String,
+    pub is_uint64_key: bool,
+    pub integer_length: u8,
+    pub num_integers: String,
+    pub display_kind: String,
+    pub string_value: Option<String>,
+    pub hex_value: Option<String>,
+    pub values: Vec<String>,
+    pub values_truncated: bool,
+    pub link_objset_id: Option<String>,
+    pub link_obj_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ZplDirEntry {
+    pub name: String,
+    pub object_id: String,
+    pub dirent_type_id: u8,
+    pub dirent_type: String,
+    pub raw_hex: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaAttrRegEntry {
+    pub name: String,
+    pub raw_hex: String,
+    pub attr_num: u32,
+    pub length: u32,
+    pub byteswap: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaAttrLayoutEntry {
+    pub layout_id: String,
+    pub attrs: Vec<u16>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ObjectPayload {
+    Zap {
+        stats: Option<ZapStats>,
+        entries: Vec<ZapEntry>,
+        total_entries: String,
+        truncated: bool,
+    },
+    ZplDir {
+        stats: Option<ZapStats>,
+        entries: Vec<ZplDirEntry>,
+        total_entries: String,
+        truncated: bool,
+    },
+    SaAttrReg {
+        stats: Option<ZapStats>,
+        entries: Vec<SaAttrRegEntry>,
+        total_entries: String,
+        truncated: bool,
+    },
+    SaAttrLayouts {
+        stats: Option<ZapStats>,
+        entries: Vec<SaAttrLayoutEntry>,
+        total_entries: String,
+        truncated: bool,
+    },
+    PackedNvlist {
+        packed_size: String,
+        error: Option<String>,
+        value: Option<Value>,
+    },
+    Bpobj {
+        has_header: bool,
+        total_blkptrs: String,
+        bytes: String,
+        comp: String,
+        uncomp: String,
+        subobjs_obj: String,
+        num_subobjs: String,
+        num_freed: String,
+        truncated: bool,
+        blkptrs: Vec<BlkptrInfo>,
+    },
+    BpobjSubobjs {
+        total_count: String,
+        truncated: bool,
+        values: Vec<String>,
+        values_hex: Vec<String>,
+    },
+    ObjectArray {
+        total_count: String,
+        truncated: bool,
+        values: Vec<String>,
+        values_hex: Vec<String>,
+    },
+    Uint64Array {
+        total_count: String,
+        truncated: bool,
+        values: Vec<String>,
+        values_hex: Vec<String>,
+    },
+    RawPreview {
+        total_size: String,
+        preview_len: usize,
+        hex: String,
+    },
+    Encrypted,
+    None,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DnodeDetail {
     #[serde(flatten)]
     pub summary: DnodeSummary,
@@ -439,6 +565,137 @@ pub struct DnodeDetail {
     pub dsl_dir_bonus: Option<DslDirBonus>,
     pub dsl_dataset_bonus: Option<DslDatasetBonus>,
     pub bonus_hex: Option<String>,
+    pub payload: ObjectPayload,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BlockTreeParent {
+    pub level: u8,
+    pub blkid: String,
+    pub logical_offset: String,
+    pub logical_offset_hex: String,
+    pub bp: BlkptrInfo,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BlockTreeEntry {
+    pub index: u32,
+    pub level: u8,
+    pub blkid: String,
+    pub logical_offset: String,
+    pub logical_offset_hex: String,
+    pub has_children: bool,
+    pub bp: BlkptrInfo,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ObjectBlocksResponse {
+    pub objset_id: String,
+    pub object_id: String,
+    pub nlevels: u8,
+    pub indblkshift: u8,
+    pub data_block_size: String,
+    pub metadata_block_size: String,
+    pub nblkptr: u8,
+    pub max_blkid: String,
+    pub epb: String,
+    pub parent: Option<BlockTreeParent>,
+    pub level: u8,
+    pub total_slots: u32,
+    pub non_empty_slots: u32,
+    pub fill_sum: String,
+    pub fill_mismatch: bool,
+    pub entries: Vec<BlockTreeEntry>,
+    pub spill_blkptr: Option<BlkptrInfo>,
+    pub has_more: bool,
+    pub next_offset: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BlockVdevRef {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub vdev_type: String,
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ComputedChecksum {
+    pub algorithm: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BlockChecksumStatus {
+    pub algorithm: String,
+    pub expected: Option<String>,
+    pub computed: Option<String>,
+    pub verified: Option<bool>,
+    pub error: Option<String>,
+    pub computed_all: Vec<ComputedChecksum>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IndirectBlkptrEntry {
+    pub index: usize,
+    pub bp: BlkptrInfo,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BlockReadResponse {
+    pub source: String,
+    pub spec: String,
+    pub vdev_info: Option<BlockVdevRef>,
+    pub blkptr: Option<BlkptrInfo>,
+    pub is_hole: bool,
+    pub is_embedded: bool,
+    pub is_encrypted: bool,
+    pub raw_size: String,
+    pub decompressed_size: String,
+    pub decompressed: bool,
+    pub compress_used: String,
+    pub decompress_error: Option<String>,
+    pub checksum: BlockChecksumStatus,
+    pub view_offset: String,
+    pub view_len: u64,
+    pub raw_hex: String,
+    pub raw_hex_len: usize,
+    pub decompressed_hex: Option<String>,
+    pub decompressed_hex_len: usize,
+    pub indirect_blkptrs: Vec<IndirectBlkptrEntry>,
+}
+
+/// Parameters for reading a block from an object's block tree.
+#[derive(Debug, Clone)]
+pub struct ReadObjectBlockParams {
+    pub objset_id: u64,
+    pub obj_id: u64,
+    pub is_spill: bool,
+    pub level: u8,
+    pub blkid: u64,
+    pub parse_indirect: bool,
+    pub view_offset: u64,
+    pub view_len: u64,
+}
+
+/// Parameters for reading an arbitrary block by DVA (`zdb -R` style) or blkptr fields.
+#[derive(Debug, Clone)]
+pub struct ReadDvaBlockParams {
+    pub vdev_spec: Option<String>,
+    pub vdev_id: u64,
+    pub offset: u64,
+    pub psize: u64,
+    pub lsize: u64,
+    pub decompress: bool,
+    pub verify_checksum: bool,
+    pub parse_indirect: bool,
+    pub compress_id: Option<u8>,
+    pub checksum_id: Option<u8>,
+    pub expected_cksum: Option<[u64; 4]>,
+    pub byteorder_le: bool,
+    pub is_gang: bool,
+    pub view_offset: u64,
+    pub view_len: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -488,4 +745,98 @@ pub fn parse_object_id(raw: &str) -> Result<u64, crate::error::ZpoolError> {
             crate::error::ZpoolError::InvalidInput(format!("invalid object ID '{raw}'"))
         }),
     }
+}
+
+/// Parse a `u64` accepting either decimal (`"16384"`) or `0x`-prefixed hex (`"0x4000"`).
+pub fn parse_u64_flexible(raw: &str, default_hex: bool) -> Result<u64, crate::error::ZpoolError> {
+    let s = raw.trim();
+    if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        u64::from_str_radix(hex, 16)
+    } else if default_hex {
+        u64::from_str_radix(s, 16)
+    } else {
+        s.parse::<u64>()
+    }
+    .map_err(|_| crate::error::ZpoolError::InvalidInput(format!("invalid integer '{raw}'")))
+}
+
+/// Parse a 256-bit ZFS checksum string `"xxxx:xxxx:xxxx:xxxx"` into 4 `u64` words.
+pub fn parse_checksum_str(raw: &str) -> Result<[u64; 4], crate::error::ZpoolError> {
+    let parts: Vec<&str> = raw.trim().split(':').collect();
+    if parts.len() != 4 {
+        return Err(crate::error::ZpoolError::InvalidInput(format!(
+            "checksum must have 4 colon-separated hex words: '{raw}'"
+        )));
+    }
+    let mut words = [0u64; 4];
+    for (idx, part) in parts.iter().enumerate() {
+        let clean = part
+            .trim()
+            .strip_prefix("0x")
+            .or_else(|| part.trim().strip_prefix("0X"))
+            .unwrap_or(part.trim());
+        words[idx] = u64::from_str_radix(clean, 16).map_err(|_| {
+            crate::error::ZpoolError::InvalidInput(format!("invalid checksum hex word '{part}'"))
+        })?;
+    }
+    Ok(words)
+}
+
+/// Parse a `zdb -R` style block specifier:
+/// `<vdev>:<hex_offset>:[<hex_lsize>/]<hex_psize>[:<flags>]`
+/// where flags can include `d` (decompress), `c` (checksums), `i` (indirect).
+pub fn parse_zdb_block_spec(spec: &str) -> Result<ReadDvaBlockParams, crate::error::ZpoolError> {
+    let parts: Vec<&str> = spec.trim().split(':').collect();
+    if parts.len() < 3 {
+        return Err(crate::error::ZpoolError::InvalidInput(format!(
+            "block specifier must be 'vdev:offset:[lsize/]psize[:flags]', got '{spec}'"
+        )));
+    }
+
+    let vdev_str = parts[0].trim();
+    if vdev_str.is_empty() {
+        return Err(crate::error::ZpoolError::InvalidInput(
+            "missing vdev in block specifier".to_string(),
+        ));
+    }
+    let offset = parse_u64_flexible(parts[1], true)?;
+
+    let size_part = parts[2].trim();
+    let (lsize, psize) = if let Some((l_str, p_str)) = size_part.split_once('/') {
+        (
+            parse_u64_flexible(l_str, true)?,
+            parse_u64_flexible(p_str, true)?,
+        )
+    } else {
+        let sz = parse_u64_flexible(size_part, true)?;
+        (sz, sz)
+    };
+
+    let flags = if parts.len() >= 4 {
+        parts[3..].join("")
+    } else {
+        String::new()
+    };
+
+    let decompress = flags.contains('d') || lsize != psize;
+    let verify_checksum = flags.contains('c');
+    let parse_indirect = flags.contains('i');
+
+    Ok(ReadDvaBlockParams {
+        vdev_spec: Some(vdev_str.to_string()),
+        vdev_id: vdev_str.parse::<u64>().unwrap_or(0),
+        offset,
+        psize,
+        lsize,
+        decompress,
+        verify_checksum,
+        parse_indirect,
+        compress_id: None,
+        checksum_id: None,
+        expected_cksum: None,
+        byteorder_le: cfg!(target_endian = "little"),
+        is_gang: false,
+        view_offset: 0,
+        view_len: 0,
+    })
 }

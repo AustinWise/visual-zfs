@@ -1,6 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  BlkptrInfo,
+  BlockReadRequest,
+  BlockReadResponse,
   LabelInspection,
+  ObjectBlocksResponse,
   ObjectDetailResponse,
   ObjectListResponse,
   PathResolveResponse,
@@ -163,6 +167,105 @@ export function useLabels(path: string | undefined) {
       apiFetch<LabelInspection>(`/api/v1/labels?path=${encodeURIComponent(path!)}`),
     enabled: Boolean(path && path.trim().length > 0),
   });
+}
+
+export function useObjectBlocks(
+  pool: string | undefined,
+  objsetId: string | undefined,
+  objId: string | undefined,
+  opts: {
+    level?: number;
+    blkid?: string;
+    offset?: number;
+    limit?: number;
+    includeHoles?: boolean;
+    enabled?: boolean;
+  } = {}
+) {
+  const params = new URLSearchParams();
+  if (opts.level !== undefined) params.set('level', String(opts.level));
+  if (opts.blkid !== undefined) params.set('blkid', opts.blkid);
+  if (opts.offset !== undefined && opts.offset > 0) params.set('offset', String(opts.offset));
+  if (opts.limit !== undefined) params.set('limit', String(opts.limit));
+  if (opts.includeHoles) params.set('include_holes', 'true');
+  const qs = params.toString() ? `?${params.toString()}` : '';
+
+  return useQuery({
+    queryKey: [
+      'object-blocks',
+      pool ?? '',
+      objsetId ?? '',
+      objId ?? '',
+      opts.level ?? 'root',
+      opts.blkid ?? '0',
+      opts.offset ?? 0,
+      opts.limit ?? 256,
+      Boolean(opts.includeHoles),
+    ],
+    queryFn: () =>
+      apiFetch<ObjectBlocksResponse>(
+        `/api/v1/pools/${encodeURIComponent(pool!)}/objsets/${encodeURIComponent(objsetId!)}/objects/${encodeURIComponent(objId!)}/blocks${qs}`
+      ),
+    enabled:
+      (opts.enabled ?? true) &&
+      Boolean(pool && objsetId !== undefined && objId !== undefined),
+  });
+}
+
+export function useBlockRead(
+  pool: string | undefined,
+  req: BlockReadRequest | null
+) {
+  return useQuery({
+    queryKey: ['block-read', pool ?? '', req],
+    queryFn: () =>
+      apiFetch<BlockReadResponse>(
+        `/api/v1/pools/${encodeURIComponent(pool!)}/blocks/read`,
+        {
+          method: 'POST',
+          body: JSON.stringify(req),
+        }
+      ),
+    enabled: Boolean(pool && req),
+    retry: false,
+  });
+}
+
+export function buildBlkptrInspectUrl(pool: string, bp: BlkptrInfo): string | null {
+  if (bp.is_hole || bp.is_embedded || bp.dvas.length === 0) return null;
+  const dva = bp.dvas[0];
+  const params = new URLSearchParams();
+  params.set('vdev', dva.vdev);
+  params.set('offset', dva.offset_hex);
+  params.set('psize', bp.psize);
+  params.set('lsize', bp.lsize);
+  params.set('compress', String(bp.compress_id));
+  params.set('checksum', String(bp.checksum_id));
+  params.set('expected', bp.checksum);
+  params.set('byteorder', bp.byteorder);
+  if (bp.is_gang) params.set('gang', '1');
+  params.set('decompress', '1');
+  params.set('verify', '1');
+  if (bp.level > 0) params.set('indirect', '1');
+  return `/pools/${encodeURIComponent(pool)}/blocks?${params.toString()}`;
+}
+
+export function buildObjectBlockInspectUrl(
+  pool: string,
+  objsetId: string,
+  objId: string,
+  opts: { level?: number; blkid?: string; isSpill?: boolean } = {}
+): string {
+  const params = new URLSearchParams();
+  params.set('objset', objsetId);
+  params.set('obj', objId);
+  if (opts.isSpill) {
+    params.set('spill', '1');
+  } else {
+    params.set('level', String(opts.level ?? 0));
+    params.set('blkid', opts.blkid ?? '0');
+  }
+  return `/pools/${encodeURIComponent(pool)}/blocks?${params.toString()}`;
 }
 
 export function formatBytes(value: string | number): string {

@@ -50,6 +50,30 @@ vz_json_write_escaped_str(FILE *fp, const char *s)
     fputc('"', fp);
 }
 
+void
+vz_json_write_hex_str(FILE *fp, const uint8_t *data, size_t len)
+{
+    static const char hex_digits[] = "0123456789abcdef";
+    fputc('"', fp);
+    if (data != NULL && len > 0) {
+        char chunk[512];
+        size_t pos = 0;
+        for (size_t i = 0; i < len; i++) {
+            uint8_t b = data[i];
+            chunk[pos++] = hex_digits[(b >> 4) & 0x0f];
+            chunk[pos++] = hex_digits[b & 0x0f];
+            if (pos >= sizeof (chunk)) {
+                (void) fwrite(chunk, 1, pos, fp);
+                pos = 0;
+            }
+        }
+        if (pos > 0) {
+            (void) fwrite(chunk, 1, pos, fp);
+        }
+    }
+    fputc('"', fp);
+}
+
 /*
  * Recursively serialize a ZFS nvlist to JSON.
  * Per Visual ZFS's 64-bit integer convention, all int64/uint64/hrtime values

@@ -14,7 +14,9 @@ use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 use zpool_core::{
-    parse_object_id, PoolManager, PoolManagerConfig, ZpoolError, DEFAULT_ARC_MAX_BYTES,
+    parse_checksum_str, parse_object_id, parse_u64_flexible, parse_zdb_block_spec, PoolManager,
+    PoolManagerConfig, ReadDvaBlockParams, ReadObjectBlockParams, ZpoolError,
+    DEFAULT_ARC_MAX_BYTES,
 };
 
 #[derive(Clone)]
@@ -53,6 +55,48 @@ struct ListObjectsQuery {
 #[derive(Debug, Deserialize)]
 struct ResolvePathQuery {
     path: String,
+    search_dir: Option<String>,
+    cachefile: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ObjectBlocksQuery {
+    level: Option<u8>,
+    blkid: Option<String>,
+    offset: Option<u32>,
+    limit: Option<u32>,
+    include_holes: Option<bool>,
+    search_dir: Option<String>,
+    cachefile: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct BlockReadBody {
+    // Mode 1: Object block location
+    objset_id: Option<String>,
+    object_id: Option<String>,
+    level: Option<u8>,
+    blkid: Option<String>,
+    is_spill: Option<bool>,
+
+    // Mode 2: zdb -R specifier or explicit DVA / blkptr fields
+    spec: Option<String>,
+    vdev: Option<String>,
+    offset: Option<String>,
+    psize: Option<String>,
+    lsize: Option<String>,
+    compress_id: Option<u8>,
+    checksum_id: Option<u8>,
+    expected_checksum: Option<String>,
+    byteorder: Option<String>,
+    is_gang: Option<bool>,
+
+    // Common options
+    decompress: Option<bool>,
+    verify_checksum: Option<bool>,
+    parse_indirect: Option<bool>,
+    view_offset: Option<String>,
+    view_len: Option<u64>,
     search_dir: Option<String>,
     cachefile: Option<String>,
 }
@@ -268,6 +312,192 @@ async fn resolve_objset_path(
     Ok(Json(res))
 }
 
+async fn get_objset_object_blocks(
+    State(state): State<AppState>,
+    Path((pool, objset_id_str, obj_id_str)): Path<(String, String, String)>,
+    Query(query): Query<ObjectBlocksQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let objset_id = objset_id_str.trim().parse::<u64>().map_err(|_| {
+        ApiError::from(ZpoolError::InvalidInput(format!(
+            "invalid objset_id '{objset_id_str}'"
+        )))
+    })?;
+    let obj_id = parse_object_id(&obj_id_str).map_err(ApiError::from)?;
+    let parent = match (query.level, query.blkid.as_deref()) {
+        (Some(lvl), Some(bid_str)) => {
+            let bid = bid_str.trim().parse::<u64>().map_err(|_| {
+                ApiError::from(ZpoolError::InvalidInput(format!(
+                    "invalid blkid '{bid_str}'"
+                )))
+            })?;
+            Some((lvl, bid))
+        }
+        (Some(lvl), None) => Some((lvl, 0)),
+        (None, Some(_)) => {
+            return Err(ApiError::from(ZpoolError::InvalidInput(
+                "query parameter 'blkid' requires 'level'".to_string(),
+            )));
+        }
+        (None, None) => None,
+    };
+    let offset = query.offset.unwrap_or(0);
+    let limit = query.limit.unwrap_or(256);
+    let include_holes = query.include_holes.unwrap_or(false);
+
+    let manager = Arc::clone(&state.manager);
+    let res = run_blocking(move || {
+        manager.get_object_blocks(
+            pool,
+            objset_id,
+            obj_id,
+            parent,
+            offset,
+            limit,
+            include_holes,
+            query.search_dir,
+            query.cachefile,
+        )
+    })
+    .await?;
+    Ok(Json(res))
+}
+
+async fn read_pool_block(
+    State(state): State<AppState>,
+    Path(pool): Path<String>,
+    Json(body): Json<BlockReadBody>,
+) -> Result<impl IntoResponse, ApiError> {
+    let view_offset = match body.view_offset.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => parse_u64_flexible(raw, false).map_err(ApiError::from)?,
+        None => 0,
+    };
+    let view_len = body.view_len.unwrap_or(64 * 1024);
+    let manager = Arc::clone(&state.manager);
+
+    if let (Some(os_str), Some(obj_str)) = (body.objset_id.as_deref(), body.object_id.as_deref()) {
+        let objset_id = os_str.trim().parse::<u64>().map_err(|_| {
+            ApiError::from(ZpoolError::InvalidInput(format!(
+                "invalid objset_id '{os_str}'"
+            )))
+        })?;
+        let obj_id = parse_object_id(obj_str).map_err(ApiError::from)?;
+        let blkid = match body.blkid.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(raw) => parse_u64_flexible(raw, false).map_err(ApiError::from)?,
+            None => 0,
+        };
+        let params = ReadObjectBlockParams {
+            objset_id,
+            obj_id,
+            is_spill: body.is_spill.unwrap_or(false),
+            level: body.level.unwrap_or(0),
+            blkid,
+            parse_indirect: body.parse_indirect.unwrap_or(false),
+            view_offset,
+            view_len,
+        };
+        let res = run_blocking(move || {
+            manager.read_object_block(pool, params, body.search_dir, body.cachefile)
+        })
+        .await?;
+        return Ok(Json(res));
+    }
+
+    let mut params = if let Some(spec) = body.spec.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        parse_zdb_block_spec(spec).map_err(ApiError::from)?
+    } else {
+        let vdev_str = body
+            .vdev
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                ApiError::from(ZpoolError::InvalidInput(
+                    "provide either (objset_id + object_id), spec, or (vdev + offset + psize)"
+                        .to_string(),
+                ))
+            })?;
+        let offset_str = body
+            .offset
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                ApiError::from(ZpoolError::InvalidInput("missing 'offset'".to_string()))
+            })?;
+        let psize_str = body
+            .psize
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                ApiError::from(ZpoolError::InvalidInput("missing 'psize'".to_string()))
+            })?;
+
+        let offset = parse_u64_flexible(offset_str, false).map_err(ApiError::from)?;
+        let psize = parse_u64_flexible(psize_str, false).map_err(ApiError::from)?;
+        let lsize = match body.lsize.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(raw) => parse_u64_flexible(raw, false).map_err(ApiError::from)?,
+            None => psize,
+        };
+
+        ReadDvaBlockParams {
+            vdev_spec: Some(vdev_str.to_string()),
+            vdev_id: vdev_str.parse::<u64>().unwrap_or(0),
+            offset,
+            psize,
+            lsize,
+            decompress: false,
+            verify_checksum: false,
+            parse_indirect: false,
+            compress_id: None,
+            checksum_id: None,
+            expected_cksum: None,
+            byteorder_le: cfg!(target_endian = "little"),
+            is_gang: false,
+            view_offset: 0,
+            view_len: 0,
+        }
+    };
+
+    if let Some(d) = body.decompress {
+        params.decompress = d;
+    }
+    if let Some(v) = body.verify_checksum {
+        params.verify_checksum = v;
+    }
+    if let Some(p) = body.parse_indirect {
+        params.parse_indirect = p;
+    }
+    if let Some(cid) = body.compress_id {
+        params.compress_id = Some(cid);
+    }
+    if let Some(kid) = body.checksum_id {
+        params.checksum_id = Some(kid);
+    }
+    if let Some(raw_ck) = body
+        .expected_checksum
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        params.expected_cksum = Some(parse_checksum_str(raw_ck).map_err(ApiError::from)?);
+    }
+    if let Some(bo) = body.byteorder.as_deref() {
+        params.byteorder_le = !bo.eq_ignore_ascii_case("BE");
+    }
+    if let Some(g) = body.is_gang {
+        params.is_gang = g;
+    }
+    params.view_offset = view_offset;
+    params.view_len = view_len;
+
+    let res = run_blocking(move || {
+        manager.read_dva_block(pool, params, body.search_dir, body.cachefile)
+    })
+    .await?;
+    Ok(Json(res))
+}
+
 async fn get_labels(
     State(state): State<AppState>,
     Query(query): Query<LabelsQuery>,
@@ -305,9 +535,14 @@ fn build_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
             get(get_objset_object),
         )
         .route(
+            "/api/v1/pools/{pool}/objsets/{objset_id}/objects/{obj_id}/blocks",
+            get(get_objset_object_blocks),
+        )
+        .route(
             "/api/v1/pools/{pool}/objsets/{objset_id}/resolve",
             get(resolve_objset_path),
         )
+        .route("/api/v1/pools/{pool}/blocks/read", post(read_pool_block))
         .route("/api/v1/labels", get(get_labels))
         .with_state(state);
 
