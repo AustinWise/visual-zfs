@@ -7,8 +7,8 @@ use serde_json::Value;
 
 use crate::error::ZpoolError;
 use crate::models::{
-    pool_state_name, DiscoveredPool, LabelInspection, PoolListResponse, PoolSummary,
-    VdevTreeResponse,
+    pool_state_name, DiscoveredPool, LabelInspection, ObjectDetailResponse, ObjectListResponse,
+    PathResolveResponse, PoolDatasetsResponse, PoolListResponse, PoolSummary, VdevTreeResponse,
 };
 use crate::runtime::{
     discover_pools_raw, read_labels_raw, LibzpoolGuard, SpaHandle, DEFAULT_ARC_MAX_BYTES,
@@ -66,6 +66,38 @@ enum WorkerCmd {
         search_dir: Option<String>,
         cachefile: Option<String>,
         reply: Sender<Result<VdevTreeResponse, ZpoolError>>,
+    },
+    GetDatasets {
+        name: String,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+        reply: Sender<Result<PoolDatasetsResponse, ZpoolError>>,
+    },
+    ListObjects {
+        name: String,
+        objset_id: u64,
+        after: Option<u64>,
+        limit: u32,
+        type_filter: Option<String>,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+        reply: Sender<Result<ObjectListResponse, ZpoolError>>,
+    },
+    GetObject {
+        name: String,
+        objset_id: u64,
+        obj_id: u64,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+        reply: Sender<Result<ObjectDetailResponse, ZpoolError>>,
+    },
+    ResolvePath {
+        name: String,
+        objset_id: u64,
+        path: String,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+        reply: Sender<Result<PathResolveResponse, ZpoolError>>,
     },
     ReadLabels {
         path: String,
@@ -170,6 +202,74 @@ impl PoolManager {
                         } => {
                             let res = state.get_vdevs(
                                 &name,
+                                search_dir.as_deref(),
+                                cachefile.as_deref(),
+                            );
+                            let _ = reply.send(res);
+                        }
+                        WorkerCmd::GetDatasets {
+                            name,
+                            search_dir,
+                            cachefile,
+                            reply,
+                        } => {
+                            let res = state.get_datasets(
+                                &name,
+                                search_dir.as_deref(),
+                                cachefile.as_deref(),
+                            );
+                            let _ = reply.send(res);
+                        }
+                        WorkerCmd::ListObjects {
+                            name,
+                            objset_id,
+                            after,
+                            limit,
+                            type_filter,
+                            search_dir,
+                            cachefile,
+                            reply,
+                        } => {
+                            let res = state.list_objects(
+                                &name,
+                                objset_id,
+                                after,
+                                limit,
+                                type_filter.as_deref(),
+                                search_dir.as_deref(),
+                                cachefile.as_deref(),
+                            );
+                            let _ = reply.send(res);
+                        }
+                        WorkerCmd::GetObject {
+                            name,
+                            objset_id,
+                            obj_id,
+                            search_dir,
+                            cachefile,
+                            reply,
+                        } => {
+                            let res = state.get_object(
+                                &name,
+                                objset_id,
+                                obj_id,
+                                search_dir.as_deref(),
+                                cachefile.as_deref(),
+                            );
+                            let _ = reply.send(res);
+                        }
+                        WorkerCmd::ResolvePath {
+                            name,
+                            objset_id,
+                            path,
+                            search_dir,
+                            cachefile,
+                            reply,
+                        } => {
+                            let res = state.resolve_path(
+                                &name,
+                                objset_id,
+                                &path,
                                 search_dir.as_deref(),
                                 cachefile.as_deref(),
                             );
@@ -282,6 +382,95 @@ impl PoolManager {
         rx.recv().map_err(|_| ZpoolError::WorkerClosed)?
     }
 
+    pub fn get_datasets(
+        &self,
+        name: String,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+    ) -> Result<PoolDatasetsResponse, ZpoolError> {
+        let (reply, rx) = mpsc::channel();
+        self.tx
+            .send(WorkerCmd::GetDatasets {
+                name,
+                search_dir,
+                cachefile,
+                reply,
+            })
+            .map_err(|_| ZpoolError::WorkerClosed)?;
+        rx.recv().map_err(|_| ZpoolError::WorkerClosed)?
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn list_objects(
+        &self,
+        name: String,
+        objset_id: u64,
+        after: Option<u64>,
+        limit: u32,
+        type_filter: Option<String>,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+    ) -> Result<ObjectListResponse, ZpoolError> {
+        let (reply, rx) = mpsc::channel();
+        self.tx
+            .send(WorkerCmd::ListObjects {
+                name,
+                objset_id,
+                after,
+                limit,
+                type_filter,
+                search_dir,
+                cachefile,
+                reply,
+            })
+            .map_err(|_| ZpoolError::WorkerClosed)?;
+        rx.recv().map_err(|_| ZpoolError::WorkerClosed)?
+    }
+
+    pub fn get_object(
+        &self,
+        name: String,
+        objset_id: u64,
+        obj_id: u64,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+    ) -> Result<ObjectDetailResponse, ZpoolError> {
+        let (reply, rx) = mpsc::channel();
+        self.tx
+            .send(WorkerCmd::GetObject {
+                name,
+                objset_id,
+                obj_id,
+                search_dir,
+                cachefile,
+                reply,
+            })
+            .map_err(|_| ZpoolError::WorkerClosed)?;
+        rx.recv().map_err(|_| ZpoolError::WorkerClosed)?
+    }
+
+    pub fn resolve_path(
+        &self,
+        name: String,
+        objset_id: u64,
+        path: String,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+    ) -> Result<PathResolveResponse, ZpoolError> {
+        let (reply, rx) = mpsc::channel();
+        self.tx
+            .send(WorkerCmd::ResolvePath {
+                name,
+                objset_id,
+                path,
+                search_dir,
+                cachefile,
+                reply,
+            })
+            .map_err(|_| ZpoolError::WorkerClosed)?;
+        rx.recv().map_err(|_| ZpoolError::WorkerClosed)?
+    }
+
     pub fn read_labels(&self, path: String) -> Result<LabelInspection, ZpoolError> {
         let (reply, rx) = mpsc::channel();
         self.tx
@@ -344,6 +533,22 @@ impl WorkerState {
         )))
     }
 
+    fn expand_image_dirs(&self) -> Vec<PathBuf> {
+        let mut dirs = Vec::new();
+        for root in &self.config.image_dirs {
+            dirs.push(root.clone());
+            if let Ok(entries) = std::fs::read_dir(root) {
+                let mut subdirs: Vec<PathBuf> = entries
+                    .filter_map(|e| e.ok().map(|ent| ent.path()))
+                    .filter(|p| p.is_dir())
+                    .collect();
+                subdirs.sort();
+                dirs.extend(subdirs);
+            }
+        }
+        dirs
+    }
+
     fn list_pools(
         &self,
         extra_search_dir: Option<&str>,
@@ -351,8 +556,8 @@ impl WorkerState {
     ) -> Result<PoolListResponse, ZpoolError> {
         let mut by_name: HashMap<String, DiscoveredPool> = HashMap::new();
 
-        // 1. Scan configured image directories.
-        for dir in &self.config.image_dirs {
+        // 1. Scan configured image directories (and immediate subdirectories).
+        for dir in self.expand_image_dirs() {
             if let Some(dir_str) = dir.to_str() {
                 if let Ok(val) = discover_pools_raw(Some(dir_str), None) {
                     self.merge_discovered(&mut by_name, val, "image_dir", Some(dir_str), None);
@@ -515,9 +720,9 @@ impl WorkerState {
             return Ok(self.sessions.get(name).unwrap());
         }
 
-        // Try configured image directories first.
+        // Try configured image directories (and immediate subdirectories) first.
         let mut last_err: Option<ZpoolError> = None;
-        for dir in &self.config.image_dirs {
+        for dir in self.expand_image_dirs() {
             let dir_str = dir.to_string_lossy().into_owned();
             match SpaHandle::open(name, Some(&dir_str), None) {
                 Ok(spa) => {
@@ -608,6 +813,57 @@ impl WorkerState {
     ) -> Result<VdevTreeResponse, ZpoolError> {
         let session = self.ensure_open(name, search_dir, cachefile)?;
         session.spa.vdev_tree()
+    }
+
+    fn get_datasets(
+        &mut self,
+        name: &str,
+        search_dir: Option<&str>,
+        cachefile: Option<&str>,
+    ) -> Result<PoolDatasetsResponse, ZpoolError> {
+        let session = self.ensure_open(name, search_dir, cachefile)?;
+        session.spa.datasets()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn list_objects(
+        &mut self,
+        name: &str,
+        objset_id: u64,
+        after: Option<u64>,
+        limit: u32,
+        type_filter: Option<&str>,
+        search_dir: Option<&str>,
+        cachefile: Option<&str>,
+    ) -> Result<ObjectListResponse, ZpoolError> {
+        let session = self.ensure_open(name, search_dir, cachefile)?;
+        session
+            .spa
+            .list_objects(objset_id, after, limit, type_filter)
+    }
+
+    fn get_object(
+        &mut self,
+        name: &str,
+        objset_id: u64,
+        obj_id: u64,
+        search_dir: Option<&str>,
+        cachefile: Option<&str>,
+    ) -> Result<ObjectDetailResponse, ZpoolError> {
+        let session = self.ensure_open(name, search_dir, cachefile)?;
+        session.spa.get_object(objset_id, obj_id)
+    }
+
+    fn resolve_path(
+        &mut self,
+        name: &str,
+        objset_id: u64,
+        path: &str,
+        search_dir: Option<&str>,
+        cachefile: Option<&str>,
+    ) -> Result<PathResolveResponse, ZpoolError> {
+        let session = self.ensure_open(name, search_dir, cachefile)?;
+        session.spa.resolve_path(objset_id, path)
     }
 
     fn read_labels(&self, raw_path: &str) -> Result<LabelInspection, ZpoolError> {

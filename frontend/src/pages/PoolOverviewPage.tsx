@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router-dom';
-import { CheckCircle2, Layers, Network, ShieldCheck, Tag } from 'lucide-react';
+import { CheckCircle2, Cpu, FolderTree, Layers, Network, ShieldCheck, Tag } from 'lucide-react';
 import { formatUtcTimestamp, usePoolSummary, usePoolVdevs } from '../api/client';
 import { BlkptrCard } from '../components/BlkptrCard';
 import { NvlistTree } from '../components/NvlistTree';
@@ -40,7 +40,23 @@ export function PoolOverviewPage() {
             {formatUtcTimestamp(summary.uberblock.timestamp)}
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Link
+            to={`/pools/${encodeURIComponent(summary.name)}/objsets/0`}
+            className="btn btn-primary"
+            style={{ textDecoration: 'none' }}
+          >
+            <Cpu size={14} />
+            <span>MOS (Objset 0)</span>
+          </Link>
+          <Link
+            to={`/pools/${encodeURIComponent(summary.name)}/datasets`}
+            className="btn"
+            style={{ textDecoration: 'none' }}
+          >
+            <FolderTree size={14} />
+            <span>Datasets &amp; Features</span>
+          </Link>
           <Link to={`/pools/${encodeURIComponent(summary.name)}/vdevs`} className="btn">
             <Network size={14} />
             <span>Vdev Topology</span>
@@ -99,6 +115,7 @@ export function PoolOverviewPage() {
           bp={summary.uberblock.rootbp}
           poolName={summary.name}
           title="Root Block Pointer (ub_rootbp -> MOS Objset)"
+          objsetLink={{ pool: summary.name, objsetId: '0', label: 'Explore MOS (Objset 0)' }}
         />
       </div>
 

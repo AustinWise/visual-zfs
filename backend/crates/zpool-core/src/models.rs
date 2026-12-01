@@ -185,3 +185,307 @@ pub fn pool_state_name(state: u64) -> &'static str {
         _ => "UNKNOWN",
     }
 }
+
+/// Summary of the Meta Object Set (MOS, objset 0).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MosSummary {
+    pub id: String,
+    pub name: String,
+    pub objset_type: String,
+    pub creation_txg: String,
+    pub used_bytes: String,
+    pub compressed_bytes: String,
+    pub uncompressed_bytes: String,
+    pub used_objects: String,
+    pub root_dir_obj: String,
+    pub mos_dir_obj: String,
+    pub free_dir_obj: String,
+    pub leak_dir_obj: String,
+    pub origin_snap_obj: String,
+    pub rootbp: BlkptrInfo,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UsedBreakdown {
+    pub head: String,
+    pub snap: String,
+    pub child: String,
+    pub child_rsrv: String,
+    pub refrsrv: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CloneRef {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BookmarkInfo {
+    pub name: String,
+    pub full_name: String,
+    pub guid: String,
+    pub guid_hex: String,
+    pub creation_txg: String,
+    pub creation_time: String,
+    pub redaction_obj: String,
+    pub flags: String,
+    pub referenced_bytes: String,
+    pub compressed_bytes: String,
+    pub uncompressed_bytes: String,
+    pub ivset_guid: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DatasetInfo {
+    pub id: String,
+    pub name: String,
+    pub short_name: String,
+    pub objset_type: String,
+    pub has_objset: bool,
+    pub is_snapshot: bool,
+    pub inconsistent: bool,
+    pub encrypted: bool,
+    pub dir_obj: String,
+    pub prev_snap_obj: String,
+    pub prev_snap_txg: String,
+    pub next_snap_obj: String,
+    pub snapnames_zapobj: String,
+    pub deadlist_obj: String,
+    pub next_clones_obj: String,
+    pub props_obj: String,
+    pub userrefs_obj: String,
+    pub bookmarks_obj: String,
+    pub num_children: String,
+    pub creation_time: String,
+    pub creation_txg: String,
+    pub referenced_bytes: String,
+    pub compressed_bytes: String,
+    pub uncompressed_bytes: String,
+    pub unique_bytes: String,
+    pub used_objects: String,
+    pub fsid_guid: String,
+    pub guid: String,
+    pub guid_hex: String,
+    pub flags: String,
+    pub next_clones: Vec<CloneRef>,
+    pub rootbp: BlkptrInfo,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DslDirNode {
+    pub id: String,
+    pub name: String,
+    pub full_name: String,
+    pub is_internal: bool,
+    pub parent_dir_obj: String,
+    pub head_dataset_obj: String,
+    pub origin_obj: String,
+    pub origin_name: Option<String>,
+    pub child_dir_zapobj: String,
+    pub props_zapobj: String,
+    pub deleg_zapobj: String,
+    pub clones_obj: String,
+    pub creation_time: String,
+    pub used_bytes: String,
+    pub compressed_bytes: String,
+    pub uncompressed_bytes: String,
+    pub quota: String,
+    pub reserved: String,
+    pub flags: String,
+    pub used_breakdown: UsedBreakdown,
+    pub clones: Vec<CloneRef>,
+    pub head_dataset: Option<DatasetInfo>,
+    pub snapshots: Vec<DatasetInfo>,
+    pub bookmarks: Vec<BookmarkInfo>,
+    pub children: Vec<DslDirNode>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PoolFeatureInfo {
+    pub name: String,
+    pub guid: String,
+    pub description: String,
+    pub state: String,
+    pub refcount: Option<String>,
+    pub enabled_txg: Option<String>,
+    pub readonly_compat: bool,
+    pub mos: bool,
+    pub per_dataset: bool,
+    pub activate_on_enable: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PoolDatasetsResponse {
+    pub pool: String,
+    pub guid: String,
+    pub mos: MosSummary,
+    pub root_dir: Option<DslDirNode>,
+    pub features: Vec<PoolFeatureInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ObjsetSummary {
+    pub id: String,
+    pub name: String,
+    pub objset_type: String,
+    pub is_mos: bool,
+    pub is_snapshot: bool,
+    pub inconsistent: bool,
+    pub encrypted: bool,
+    pub creation_txg: String,
+    pub referenced_bytes: String,
+    pub used_objects: String,
+    pub dir_obj: Option<String>,
+    pub root_znode_obj: Option<String>,
+    pub mos_root_dir_obj: Option<String>,
+    pub mos_dir_obj: Option<String>,
+    pub free_dir_obj: Option<String>,
+    pub origin_snap_obj: Option<String>,
+    pub rootbp: BlkptrInfo,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DnodeSummary {
+    pub id: String,
+    pub display_id: String,
+    pub is_special: bool,
+    pub type_id: u32,
+    pub type_name: String,
+    pub is_metadata: bool,
+    pub is_encrypted: bool,
+    pub bonus_type_id: u32,
+    pub bonus_type_name: String,
+    pub bonus_size: String,
+    pub indirection: u8,
+    pub indblkshift: u8,
+    pub metadata_block_size: String,
+    pub data_block_size: String,
+    pub dnode_size: String,
+    pub extra_slots: u8,
+    pub dsize: String,
+    pub used_bytes: String,
+    pub lsize: String,
+    pub fill_count: String,
+    pub percent_full: f64,
+    pub checksum_id: u8,
+    pub checksum_name: String,
+    pub effective_checksum_name: String,
+    pub compress_id: u8,
+    pub compress_name: String,
+    pub effective_compress_name: String,
+    pub nblkptr: u8,
+    pub max_blkid: String,
+    pub flags: u8,
+    pub flag_names: Vec<String>,
+    pub has_spill: bool,
+    pub encrypted_bonus: bool,
+    pub min_birth_txg: String,
+    pub max_birth_txg: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DslDirBonus {
+    pub creation_time: String,
+    pub head_dataset_obj: String,
+    pub head_has_objset: bool,
+    pub parent_dir_obj: String,
+    pub origin_obj: String,
+    pub child_dir_zapobj: String,
+    pub used_bytes: String,
+    pub compressed_bytes: String,
+    pub uncompressed_bytes: String,
+    pub quota: String,
+    pub reserved: String,
+    pub props_zapobj: String,
+    pub deleg_zapobj: String,
+    pub flags: String,
+    pub clones_obj: String,
+    pub used_breakdown: UsedBreakdown,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DslDatasetBonus {
+    pub has_objset: bool,
+    pub dir_obj: String,
+    pub prev_snap_obj: String,
+    pub prev_snap_txg: String,
+    pub next_snap_obj: String,
+    pub snapnames_zapobj: String,
+    pub num_children: String,
+    pub userrefs_obj: String,
+    pub creation_time: String,
+    pub creation_txg: String,
+    pub deadlist_obj: String,
+    pub referenced_bytes: String,
+    pub compressed_bytes: String,
+    pub uncompressed_bytes: String,
+    pub unique_bytes: String,
+    pub fsid_guid: String,
+    pub guid: String,
+    pub guid_hex: String,
+    pub flags: String,
+    pub next_clones_obj: String,
+    pub props_obj: String,
+    pub bp: BlkptrInfo,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DnodeDetail {
+    #[serde(flatten)]
+    pub summary: DnodeSummary,
+    pub blkptrs: Vec<BlkptrInfo>,
+    pub spill_blkptr: Option<BlkptrInfo>,
+    pub dsl_dir_bonus: Option<DslDirBonus>,
+    pub dsl_dataset_bonus: Option<DslDatasetBonus>,
+    pub bonus_hex: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ObjectListResponse {
+    pub objset: ObjsetSummary,
+    pub special_objects: Vec<DnodeSummary>,
+    pub objects: Vec<DnodeSummary>,
+    pub next_cursor: Option<String>,
+    pub has_more: bool,
+    pub scanned: u32,
+    pub type_filter: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ObjectDetailResponse {
+    pub objset: ObjsetSummary,
+    pub object: DnodeDetail,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PathStep {
+    pub name: String,
+    pub object_id: String,
+    pub dirent_type: String,
+    pub type_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PathResolveResponse {
+    pub objset: ObjsetSummary,
+    pub input_path: String,
+    pub normalized_path: String,
+    pub object_id: String,
+    pub steps: Vec<PathStep>,
+    pub object: DnodeDetail,
+}
+
+/// Parse an object ID string, supporting `"0"`, unsigned 64-bit integers,
+/// and ZFS special signed IDs (`"-1"`, `"-2"`, `"-3"`).
+pub fn parse_object_id(raw: &str) -> Result<u64, crate::error::ZpoolError> {
+    let trimmed = raw.trim();
+    match trimmed {
+        "-1" => Ok(u64::MAX),
+        "-2" => Ok(u64::MAX - 1),
+        "-3" => Ok(u64::MAX - 2),
+        _ => trimmed.parse::<u64>().map_err(|_| {
+            crate::error::ZpoolError::InvalidInput(format!("invalid object ID '{raw}'"))
+        }),
+    }
+}

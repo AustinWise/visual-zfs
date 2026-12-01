@@ -202,7 +202,7 @@ export function HomePage() {
                 className="input"
                 placeholder={
                   poolsQuery.data?.image_dirs[0]
-                    ? `${poolsQuery.data.image_dirs[0]}/simple-pool.zfs`
+                    ? `${poolsQuery.data.image_dirs[0]}/simple-pool/vdev.zfs`
                     : '/path/to/vdev.img'
                 }
                 value={labelPath}

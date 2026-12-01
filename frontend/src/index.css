@@ -552,6 +552,146 @@ tr.row-active {
   color: var(--text-muted);
 }
 
+/* Breadcrumb */
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  flex-wrap: wrap;
+}
+
+/* Object & Objset Link Pills */
+.obj-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.obj-pill:hover {
+  background: rgba(56, 189, 248, 0.24);
+  text-decoration: none;
+}
+
+.obj-pill-purple {
+  background: var(--purple-soft);
+  border-color: rgba(192, 132, 252, 0.3);
+  color: var(--purple);
+}
+
+.obj-pill-purple:hover {
+  background: rgba(192, 132, 252, 0.24);
+}
+
+/* Key-Value Grid for Bonus Inspectors */
+.kv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.kv-item {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.kv-label {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+/* Sidebar Dataset & Snapshot Tree */
+.ds-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.ds-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 6px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  transition: background 0.12s;
+}
+
+.ds-tree-row:hover {
+  background: var(--bg-elevated);
+}
+
+.ds-tree-row.active {
+  background: var(--accent-soft);
+  border-color: rgba(56, 189, 248, 0.28);
+}
+
+.ds-tree-toggle {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.ds-tree-toggle:hover {
+  color: var(--text-primary);
+}
+
+.ds-tree-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.ds-tree-row.active .ds-tree-link,
+.ds-tree-link:hover {
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.ds-tree-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-tree-meta {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
 @media (max-width: 900px) {
   .app-shell {
     grid-template-columns: 1fr;

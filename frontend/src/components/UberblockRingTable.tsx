@@ -95,6 +95,11 @@ export function UberblockRingTable({
             bp={selectedUb.rootbp}
             poolName={poolName}
             title={`Root Block Pointer (MOS Objset) — Slot ${selectedUb.slot} / TXG ${selectedUb.txg}`}
+            objsetLink={
+              poolName
+                ? { pool: poolName, objsetId: '0', label: 'Explore MOS (Objset 0)' }
+                : undefined
+            }
           />
         </div>
       )}

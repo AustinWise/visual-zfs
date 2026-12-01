@@ -11,6 +11,9 @@ pub enum ZpoolError {
     #[error("pool '{pool}' not found: {message}")]
     PoolNotFound { pool: String, message: String },
 
+    #[error("'{target}' not found: {message}")]
+    NotFound { target: String, message: String },
+
     #[error("path is not allowed by server configuration: {0}")]
     PathNotAllowed(String),
 

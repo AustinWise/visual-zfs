@@ -3,14 +3,16 @@ use std::ptr;
 
 use serde_json::Value;
 use zpool_sys::{
-    vz_blkptr_t, vz_discover_pools_json, vz_fini, vz_free_str, vz_init, vz_pool_info_t,
-    vz_read_labels_json, vz_spa_close, vz_spa_get_summary, vz_spa_get_vdev_tree_json, vz_spa_open,
-    vz_spa_t, vz_uberblock_t,
+    vz_blkptr_t, vz_discover_pools_json, vz_fini, vz_free_str, vz_init,
+    vz_objset_get_object_json, vz_objset_list_objects_json, vz_objset_resolve_path_json,
+    vz_pool_info_t, vz_read_labels_json, vz_spa_close, vz_spa_get_datasets_json,
+    vz_spa_get_summary, vz_spa_get_vdev_tree_json, vz_spa_open, vz_spa_t, vz_uberblock_t,
 };
 
 use crate::error::ZpoolError;
 use crate::models::{
-    pool_state_name, BlkptrInfo, DvaInfo, LabelInspection, PoolSummary, UberblockInfo,
+    pool_state_name, BlkptrInfo, DvaInfo, LabelInspection, ObjectDetailResponse,
+    ObjectListResponse, PathResolveResponse, PoolDatasetsResponse, PoolSummary, UberblockInfo,
     VdevTreeResponse,
 };
 
@@ -21,7 +23,10 @@ pub const DEFAULT_ARC_MAX_BYTES: u64 = 256 * 1024 * 1024;
 mod libc_errno {
     pub const EPERM: i32 = 1;
     pub const ENOENT: i32 = 2;
+    pub const ESRCH: i32 = 3;
     pub const EACCES: i32 = 13;
+    pub const ENOTDIR: i32 = 20;
+    pub const EINVAL: i32 = 22;
 }
 
 /// Process-global `libzpool` runtime lifecycle guard (`kernel_init` / `kernel_fini`).
@@ -162,6 +167,137 @@ impl SpaHandle {
         let parsed: VdevTreeResponse = serde_json::from_str(&json_str)?;
         Ok(parsed)
     }
+
+    pub fn datasets(&self) -> Result<PoolDatasetsResponse, ZpoolError> {
+        let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut err_buf = [0i8; 512];
+
+        let rc = unsafe {
+            vz_spa_get_datasets_json(
+                self.ptr,
+                &mut json_ptr,
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+
+        if rc != 0 {
+            if !json_ptr.is_null() {
+                unsafe { vz_free_str(json_ptr) };
+            }
+            return Err(map_errno(rc, "datasets", &err_buf, false));
+        }
+
+        let json_str = take_c_string(json_ptr);
+        Ok(serde_json::from_str(&json_str)?)
+    }
+
+    pub fn list_objects(
+        &self,
+        objset_id: u64,
+        after: Option<u64>,
+        limit: u32,
+        type_filter: Option<&str>,
+    ) -> Result<ObjectListResponse, ZpoolError> {
+        let c_filter = opt_cstring(type_filter)?;
+        let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut err_buf = [0i8; 512];
+
+        let rc = unsafe {
+            vz_objset_list_objects_json(
+                self.ptr,
+                objset_id,
+                u8::from(after.is_some()),
+                after.unwrap_or(0),
+                limit,
+                c_filter.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
+                &mut json_ptr,
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+
+        if rc != 0 {
+            if !json_ptr.is_null() {
+                unsafe { vz_free_str(json_ptr) };
+            }
+            return Err(map_errno(
+                rc,
+                &format!("objset {objset_id}"),
+                &err_buf,
+                false,
+            ));
+        }
+
+        let json_str = take_c_string(json_ptr);
+        Ok(serde_json::from_str(&json_str)?)
+    }
+
+    pub fn get_object(
+        &self,
+        objset_id: u64,
+        obj_id: u64,
+    ) -> Result<ObjectDetailResponse, ZpoolError> {
+        let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut err_buf = [0i8; 512];
+
+        let rc = unsafe {
+            vz_objset_get_object_json(
+                self.ptr,
+                objset_id,
+                obj_id,
+                &mut json_ptr,
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+
+        if rc != 0 {
+            if !json_ptr.is_null() {
+                unsafe { vz_free_str(json_ptr) };
+            }
+            return Err(map_errno(
+                rc,
+                &format!("objset {objset_id} object {obj_id}"),
+                &err_buf,
+                false,
+            ));
+        }
+
+        let json_str = take_c_string(json_ptr);
+        Ok(serde_json::from_str(&json_str)?)
+    }
+
+    pub fn resolve_path(
+        &self,
+        objset_id: u64,
+        posix_path: &str,
+    ) -> Result<PathResolveResponse, ZpoolError> {
+        let c_path = to_cstring(posix_path)?;
+        let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut err_buf = [0i8; 512];
+
+        let rc = unsafe {
+            vz_objset_resolve_path_json(
+                self.ptr,
+                objset_id,
+                c_path.as_ptr(),
+                &mut json_ptr,
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+
+        if rc != 0 {
+            if !json_ptr.is_null() {
+                unsafe { vz_free_str(json_ptr) };
+            }
+            return Err(map_errno(rc, posix_path, &err_buf, false));
+        }
+
+        let json_str = take_c_string(json_ptr);
+        Ok(serde_json::from_str(&json_str)?)
+    }
 }
 
 impl Drop for SpaHandle {
@@ -265,6 +401,15 @@ fn map_errno(code: i32, target: &str, err_buf: &[c_char], is_pool: bool) -> Zpoo
             pool: target.to_string(),
             message,
         },
+        libc_errno::ENOENT | libc_errno::ESRCH | libc_errno::ENOTDIR => ZpoolError::NotFound {
+            target: target.to_string(),
+            message,
+        },
+        libc_errno::EINVAL => ZpoolError::InvalidInput(if message.is_empty() {
+            format!("invalid argument for '{target}'")
+        } else {
+            message
+        }),
         libc_errno::EACCES | libc_errno::EPERM => ZpoolError::PermissionDenied {
             target: target.to_string(),
             message,

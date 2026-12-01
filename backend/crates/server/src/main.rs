@@ -13,7 +13,9 @@ use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
-use zpool_core::{PoolManager, PoolManagerConfig, ZpoolError, DEFAULT_ARC_MAX_BYTES};
+use zpool_core::{
+    parse_object_id, PoolManager, PoolManagerConfig, ZpoolError, DEFAULT_ARC_MAX_BYTES,
+};
 
 #[derive(Clone)]
 struct AppState {
@@ -36,6 +38,23 @@ struct OpenPoolBody {
 #[derive(Debug, Deserialize)]
 struct LabelsQuery {
     path: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ListObjectsQuery {
+    after: Option<String>,
+    limit: Option<u32>,
+    #[serde(rename = "type")]
+    obj_type: Option<String>,
+    search_dir: Option<String>,
+    cachefile: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ResolvePathQuery {
+    path: String,
+    search_dir: Option<String>,
+    cachefile: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -63,7 +82,7 @@ impl From<ZpoolError> for ApiError {
     fn from(err: ZpoolError) -> Self {
         let status = match &err {
             ZpoolError::InvalidInput(_) => StatusCode::BAD_REQUEST,
-            ZpoolError::PoolNotFound { .. } => StatusCode::NOT_FOUND,
+            ZpoolError::PoolNotFound { .. } | ZpoolError::NotFound { .. } => StatusCode::NOT_FOUND,
             ZpoolError::PathNotAllowed(_) | ZpoolError::PermissionDenied { .. } => {
                 StatusCode::FORBIDDEN
             }
@@ -160,6 +179,95 @@ async fn get_pool_vdevs(
     Ok(Json(res))
 }
 
+async fn get_pool_datasets(
+    State(state): State<AppState>,
+    Path(pool): Path<String>,
+    Query(query): Query<PoolSourceQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let manager = Arc::clone(&state.manager);
+    let res =
+        run_blocking(move || manager.get_datasets(pool, query.search_dir, query.cachefile)).await?;
+    Ok(Json(res))
+}
+
+async fn list_objset_objects(
+    State(state): State<AppState>,
+    Path((pool, objset_id_str)): Path<(String, String)>,
+    Query(query): Query<ListObjectsQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let objset_id = objset_id_str.trim().parse::<u64>().map_err(|_| {
+        ApiError::from(ZpoolError::InvalidInput(format!(
+            "invalid objset_id '{objset_id_str}'"
+        )))
+    })?;
+    let after = match query.after.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => Some(raw.parse::<u64>().map_err(|_| {
+            ApiError::from(ZpoolError::InvalidInput(format!(
+                "invalid cursor 'after={raw}'"
+            )))
+        })?),
+        None => None,
+    };
+    let limit = query.limit.unwrap_or(100);
+    let manager = Arc::clone(&state.manager);
+    let res = run_blocking(move || {
+        manager.list_objects(
+            pool,
+            objset_id,
+            after,
+            limit,
+            query.obj_type,
+            query.search_dir,
+            query.cachefile,
+        )
+    })
+    .await?;
+    Ok(Json(res))
+}
+
+async fn get_objset_object(
+    State(state): State<AppState>,
+    Path((pool, objset_id_str, obj_id_str)): Path<(String, String, String)>,
+    Query(query): Query<PoolSourceQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let objset_id = objset_id_str.trim().parse::<u64>().map_err(|_| {
+        ApiError::from(ZpoolError::InvalidInput(format!(
+            "invalid objset_id '{objset_id_str}'"
+        )))
+    })?;
+    let obj_id = parse_object_id(&obj_id_str).map_err(ApiError::from)?;
+    let manager = Arc::clone(&state.manager);
+    let res = run_blocking(move || {
+        manager.get_object(pool, objset_id, obj_id, query.search_dir, query.cachefile)
+    })
+    .await?;
+    Ok(Json(res))
+}
+
+async fn resolve_objset_path(
+    State(state): State<AppState>,
+    Path((pool, objset_id_str)): Path<(String, String)>,
+    Query(query): Query<ResolvePathQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let objset_id = objset_id_str.trim().parse::<u64>().map_err(|_| {
+        ApiError::from(ZpoolError::InvalidInput(format!(
+            "invalid objset_id '{objset_id_str}'"
+        )))
+    })?;
+    let manager = Arc::clone(&state.manager);
+    let res = run_blocking(move || {
+        manager.resolve_path(
+            pool,
+            objset_id,
+            query.path,
+            query.search_dir,
+            query.cachefile,
+        )
+    })
+    .await?;
+    Ok(Json(res))
+}
+
 async fn get_labels(
     State(state): State<AppState>,
     Query(query): Query<LabelsQuery>,
@@ -187,6 +295,19 @@ fn build_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
         .route("/api/v1/pools/{pool}", delete(close_pool))
         .route("/api/v1/pools/{pool}/summary", get(get_pool_summary))
         .route("/api/v1/pools/{pool}/vdevs", get(get_pool_vdevs))
+        .route("/api/v1/pools/{pool}/datasets", get(get_pool_datasets))
+        .route(
+            "/api/v1/pools/{pool}/objsets/{objset_id}/objects",
+            get(list_objset_objects),
+        )
+        .route(
+            "/api/v1/pools/{pool}/objsets/{objset_id}/objects/{obj_id}",
+            get(get_objset_object),
+        )
+        .route(
+            "/api/v1/pools/{pool}/objsets/{objset_id}/resolve",
+            get(resolve_objset_path),
+        )
         .route("/api/v1/labels", get(get_labels))
         .with_state(state);
 

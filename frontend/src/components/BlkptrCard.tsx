@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Box, Check, Copy } from 'lucide-react';
+import { ArrowRight, Box, Check, Copy } from 'lucide-react';
 import type { BlkptrInfo } from '../api/types';
 import { formatBytes } from '../api/client';
 
@@ -8,9 +8,15 @@ interface BlkptrCardProps {
   bp: BlkptrInfo;
   poolName?: string;
   title?: string;
+  objsetLink?: { pool: string; objsetId: string; label?: string };
 }
 
-export function BlkptrCard({ bp, poolName, title = 'Block Pointer (blkptr_t)' }: BlkptrCardProps) {
+export function BlkptrCard({
+  bp,
+  poolName,
+  title = 'Block Pointer (blkptr_t)',
+  objsetLink,
+}: BlkptrCardProps) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
@@ -36,10 +42,22 @@ export function BlkptrCard({ bp, poolName, title = 'Block Pointer (blkptr_t)' }:
           {bp.is_encrypted && <span className="badge badge-danger">ENCRYPTED</span>}
           {bp.is_dedup && <span className="badge badge-info">DEDUP</span>}
         </div>
-        <button type="button" className="btn btn-sm" onClick={handleCopy}>
-          {copied ? <Check size={12} /> : <Copy size={12} />}
-          <span>{copied ? 'Copied' : 'Copy zdb str'}</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {objsetLink && (
+            <Link
+              to={`/pools/${encodeURIComponent(objsetLink.pool)}/objsets/${encodeURIComponent(objsetLink.objsetId)}`}
+              className="btn btn-primary btn-sm"
+              style={{ textDecoration: 'none' }}
+            >
+              <span>{objsetLink.label ?? `Open Objset ${objsetLink.objsetId}`}</span>
+              <ArrowRight size={12} />
+            </Link>
+          )}
+          <button type="button" className="btn btn-sm" onClick={handleCopy}>
+            {copied ? <Check size={12} /> : <Copy size={12} />}
+            <span>{copied ? 'Copied' : 'Copy zdb str'}</span>
+          </button>
+        </div>
       </div>
 
       {/* DVAs */}

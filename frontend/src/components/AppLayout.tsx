@@ -4,6 +4,7 @@ import {
   Database,
   Disc,
   FolderOpen,
+  FolderTree,
   HardDrive,
   Layers,
   Network,
@@ -12,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useClosePool, useOpenPool, usePools } from '../api/client';
+import { DatasetSidebarTree } from './DatasetSidebarTree';
 
 export function AppLayout() {
   const { pool } = useParams<{ pool?: string }>();
@@ -215,9 +217,19 @@ export function AppLayout() {
                 <Tag size={15} />
                 <span>Labels &amp; Uberblock Ring</span>
               </NavLink>
+              <NavLink
+                to={`/pools/${encodeURIComponent(pool)}/datasets`}
+                className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+              >
+                <FolderTree size={15} />
+                <span>Datasets &amp; Features</span>
+              </NavLink>
             </nav>
           </div>
         )}
+
+        {/* Dataset & Snapshot Tree Sidebar */}
+        {pool && <DatasetSidebarTree pool={pool} />}
 
         {/* Standalone Tools */}
         <div>

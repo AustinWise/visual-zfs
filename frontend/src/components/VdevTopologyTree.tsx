@@ -122,12 +122,45 @@ export function VdevTopologyTree({ node, poolName, highlightVdevId }: VdevTopolo
           {node.create_txg !== '0' && <span>create_txg: {node.create_txg}</span>}
           {node.metaslab_array !== '0' && (
             <span>
-              metaslabs: {node.metaslab_count} (array obj {node.metaslab_array}, shift {node.metaslab_shift})
+              metaslabs: {node.metaslab_count} (array{' '}
+              <Link
+                to={`/pools/${encodeURIComponent(poolName)}/objsets/0/objects/${encodeURIComponent(node.metaslab_array)}`}
+              >
+                obj {node.metaslab_array}
+              </Link>
+              , shift {node.metaslab_shift})
             </span>
           )}
-          {node.root_zap !== '0' && <span>root_zap: {node.root_zap}</span>}
-          {node.top_zap !== '0' && <span>top_zap: {node.top_zap}</span>}
-          {node.leaf_zap !== '0' && <span>leaf_zap: {node.leaf_zap}</span>}
+          {node.root_zap !== '0' && (
+            <span>
+              root_zap:{' '}
+              <Link
+                to={`/pools/${encodeURIComponent(poolName)}/objsets/0/objects/${encodeURIComponent(node.root_zap)}`}
+              >
+                {node.root_zap}
+              </Link>
+            </span>
+          )}
+          {node.top_zap !== '0' && (
+            <span>
+              top_zap:{' '}
+              <Link
+                to={`/pools/${encodeURIComponent(poolName)}/objsets/0/objects/${encodeURIComponent(node.top_zap)}`}
+              >
+                {node.top_zap}
+              </Link>
+            </span>
+          )}
+          {node.leaf_zap !== '0' && (
+            <span>
+              leaf_zap:{' '}
+              <Link
+                to={`/pools/${encodeURIComponent(poolName)}/objsets/0/objects/${encodeURIComponent(node.leaf_zap)}`}
+              >
+                {node.leaf_zap}
+              </Link>
+            </span>
+          )}
           <span>
             errors R/W/C: {node.read_errors}/{node.write_errors}/{node.checksum_errors}
           </span>

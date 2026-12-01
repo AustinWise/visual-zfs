@@ -2,7 +2,13 @@ use std::env;
 use std::path::PathBuf;
 
 fn main() {
-    let c_files = ["csrc/vz_nvlist.c", "csrc/vz_pool.c", "csrc/vz_label.c"];
+    let c_files = [
+        "csrc/vz_nvlist.c",
+        "csrc/vz_pool.c",
+        "csrc/vz_label.c",
+        "csrc/vz_dsl.c",
+        "csrc/vz_dmu.c",
+    ];
 
     println!("cargo:rerun-if-changed=csrc/vz_common.h");
     println!("cargo:rerun-if-changed=csrc/vz_internal.h");
@@ -35,6 +41,14 @@ fn main() {
     }
     if let Ok(dir) = env::var("SPL_INCLUDE_DIR") {
         include_paths.insert(0, PathBuf::from(dir));
+    }
+
+    // Fallback for internal OpenZFS headers (such as sys/zfs_ioctl.h included by
+    // sys/dmu_objset.h) that distro libzfslinux-dev packages may omit.
+    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
+    let vendored_zfs_inc = manifest_dir.join("../../../third_party/zfs/include");
+    if vendored_zfs_inc.is_dir() {
+        include_paths.push(vendored_zfs_inc);
     }
 
     let mut build = cc::Build::new();

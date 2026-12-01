@@ -166,6 +166,65 @@ int vz_read_labels_json(
     size_t err_buf_len
 );
 
+/*
+ * Walk the pool's DSL hierarchy (MOS, dsl_dir tree, dsl_dataset heads,
+ * snapshots, clones, bookmarks) and all pool feature flags.
+ * Caller must free *out_json via vz_free_str().
+ */
+int vz_spa_get_datasets_json(
+    vz_spa_t *spa,
+    char **out_json,
+    char *err_buf,
+    size_t err_buf_len
+);
+
+/*
+ * Cursor-paginated object listing for an objset (objset_id == 0 for MOS, or a
+ * DSL dataset object ID). Uses dmu_object_next() starting after `after_obj`
+ * when `has_after != 0`. Optional `type_filter` performs a case-insensitive
+ * substring match against the DMU object type name.
+ * Caller must free *out_json via vz_free_str().
+ */
+int vz_objset_list_objects_json(
+    vz_spa_t *spa,
+    uint64_t objset_id,
+    uint8_t has_after,
+    uint64_t after_obj,
+    uint32_t limit,
+    const char *type_filter,
+    char **out_json,
+    char *err_buf,
+    size_t err_buf_len
+);
+
+/*
+ * Fetch detailed dnode metadata, bonus info, block geometry, and root blkptrs
+ * for a single object (including special objects 0, -1, -2, -3).
+ * Caller must free *out_json via vz_free_str().
+ */
+int vz_objset_get_object_json(
+    vz_spa_t *spa,
+    uint64_t objset_id,
+    uint64_t obj_id,
+    char **out_json,
+    char *err_buf,
+    size_t err_buf_len
+);
+
+/*
+ * Resolve a POSIX path inside a ZPL objset to its znode object ID and metadata
+ * (equivalent to `zdb -O`).
+ * Caller must free *out_json via vz_free_str().
+ */
+int vz_objset_resolve_path_json(
+    vz_spa_t *spa,
+    uint64_t objset_id,
+    const char *posix_path,
+    char **out_json,
+    char *err_buf,
+    size_t err_buf_len
+);
+
 #ifdef __cplusplus
 }
 #endif

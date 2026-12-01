@@ -358,6 +358,51 @@ vz_nvlist_to_json(nvlist_t *nvl)
     return (buf);
 }
 
+const char *
+vz_ot_name(dmu_object_type_t type)
+{
+    if (DMU_OT_IS_VALID(type)) {
+        if (type & DMU_OT_NEWTYPE) {
+            return (dmu_ot_byteswap[DMU_OT_BYTESWAP(type)].ob_name);
+        }
+        if (dmu_ot[type].ot_name != NULL) {
+            return (dmu_ot[type].ot_name);
+        }
+    }
+    return ("unknown");
+}
+
+const char *
+vz_ost_name(dmu_objset_type_t type)
+{
+    static const char *const names[DMU_OST_NUMTYPES] = {
+        "NONE", "META", "ZPL", "ZVOL", "OTHER", "ANY"
+    };
+    if ((unsigned)type < DMU_OST_NUMTYPES)
+        return (names[type]);
+    return ("UNKNOWN");
+}
+
+const char *
+vz_compress_name(uint8_t compress_id)
+{
+    if (compress_id < ZIO_COMPRESS_FUNCTIONS &&
+        zio_compress_table[compress_id].ci_name != NULL) {
+        return (zio_compress_table[compress_id].ci_name);
+    }
+    return ("unknown");
+}
+
+const char *
+vz_checksum_name(uint8_t checksum_id)
+{
+    if (checksum_id < ZIO_CHECKSUM_FUNCTIONS &&
+        zio_checksum_table[checksum_id].ci_name != NULL) {
+        return (zio_checksum_table[checksum_id].ci_name);
+    }
+    return ("unknown");
+}
+
 void
 vz_decode_blkptr(const blkptr_t *bp, vz_blkptr_t *out)
 {
@@ -400,13 +445,8 @@ vz_decode_blkptr(const blkptr_t *bp, vz_blkptr_t *out)
         }
     }
 
-    if (out->type_id < DMU_OT_NUMTYPES && dmu_ot[out->type_id].ot_name != NULL) {
-        (void) snprintf(out->type_name, sizeof (out->type_name), "%s",
-            dmu_ot[out->type_id].ot_name);
-    } else {
-        (void) snprintf(out->type_name, sizeof (out->type_name), "type_%u",
-            (unsigned)out->type_id);
-    }
+    (void) snprintf(out->type_name, sizeof (out->type_name), "%s",
+        vz_ot_name((dmu_object_type_t)out->type_id));
 
     if (out->compress_id < ZIO_COMPRESS_FUNCTIONS &&
         zio_compress_table[out->compress_id].ci_name != NULL) {

@@ -23,10 +23,6 @@ extern boolean_t spa_mode_readable_spacemaps;
 
 static boolean_t vz_initialized = B_FALSE;
 
-struct vz_spa {
-    spa_t *spa;
-};
-
 static int
 vz_dummy_get_file_info(dmu_object_type_t bonustype, const void *data,
     zfs_file_info_t *zoi)

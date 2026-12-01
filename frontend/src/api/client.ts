@@ -1,6 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   LabelInspection,
+  ObjectDetailResponse,
+  ObjectListResponse,
+  PathResolveResponse,
+  PoolDatasetsResponse,
   PoolListResponse,
   PoolSummary,
   VdevNode,
@@ -81,6 +85,74 @@ export function usePoolVdevs(pool: string | undefined) {
     queryFn: () =>
       apiFetch<VdevTreeResponse>(`/api/v1/pools/${encodeURIComponent(pool!)}/vdevs`),
     enabled: Boolean(pool),
+  });
+}
+
+export function usePoolDatasets(pool: string | undefined) {
+  return useQuery({
+    queryKey: ['pool-datasets', pool ?? ''],
+    queryFn: () =>
+      apiFetch<PoolDatasetsResponse>(`/api/v1/pools/${encodeURIComponent(pool!)}/datasets`),
+    enabled: Boolean(pool),
+  });
+}
+
+export function useObjsetObjects(
+  pool: string | undefined,
+  objsetId: string | undefined,
+  opts: { after?: string; limit?: number; type?: string } = {}
+) {
+  const params = new URLSearchParams();
+  if (opts.after) params.set('after', opts.after);
+  if (opts.limit) params.set('limit', String(opts.limit));
+  if (opts.type && opts.type.trim()) params.set('type', opts.type.trim());
+  const qs = params.toString() ? `?${params.toString()}` : '';
+
+  return useQuery({
+    queryKey: [
+      'objset-objects',
+      pool ?? '',
+      objsetId ?? '',
+      opts.after ?? '',
+      opts.limit ?? 100,
+      opts.type?.trim() ?? '',
+    ],
+    queryFn: () =>
+      apiFetch<ObjectListResponse>(
+        `/api/v1/pools/${encodeURIComponent(pool!)}/objsets/${encodeURIComponent(objsetId!)}/objects${qs}`
+      ),
+    enabled: Boolean(pool && objsetId !== undefined && objsetId !== ''),
+  });
+}
+
+export function useObjsetObject(
+  pool: string | undefined,
+  objsetId: string | undefined,
+  objId: string | undefined
+) {
+  return useQuery({
+    queryKey: ['objset-object', pool ?? '', objsetId ?? '', objId ?? ''],
+    queryFn: () =>
+      apiFetch<ObjectDetailResponse>(
+        `/api/v1/pools/${encodeURIComponent(pool!)}/objsets/${encodeURIComponent(objsetId!)}/objects/${encodeURIComponent(objId!)}`
+      ),
+    enabled: Boolean(pool && objsetId !== undefined && objId !== undefined),
+  });
+}
+
+export function useResolvePath(
+  pool: string | undefined,
+  objsetId: string | undefined,
+  path: string | undefined
+) {
+  return useQuery({
+    queryKey: ['resolve-path', pool ?? '', objsetId ?? '', path ?? ''],
+    queryFn: () =>
+      apiFetch<PathResolveResponse>(
+        `/api/v1/pools/${encodeURIComponent(pool!)}/objsets/${encodeURIComponent(objsetId!)}/resolve?path=${encodeURIComponent(path!)}`
+      ),
+    enabled: Boolean(pool && objsetId !== undefined && path !== undefined && path.length > 0),
+    retry: false,
   });
 }
 
