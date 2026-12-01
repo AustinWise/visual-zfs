@@ -4,13 +4,17 @@ import type {
   BlockReadRequest,
   BlockReadResponse,
   LabelInspection,
+  LogSpacemapEntriesResponse,
+  MetaslabSpacemapResponse,
   ObjectBlocksResponse,
   ObjectDetailResponse,
   ObjectListResponse,
   PathResolveResponse,
   PoolDatasetsResponse,
   PoolListResponse,
+  PoolLogSpacemapsResponse,
   PoolSummary,
+  VdevMetaslabsResponse,
   VdevNode,
   VdevTreeResponse,
 } from './types';
@@ -228,6 +232,122 @@ export function useBlockRead(
       ),
     enabled: Boolean(pool && req),
     retry: false,
+  });
+}
+
+export interface SpacemapQueryOpts {
+  offset?: number;
+  limit?: number;
+  op?: 'all' | 'alloc' | 'free';
+  txg?: string;
+  minTxg?: string;
+  maxTxg?: string;
+  includeRangeTree?: boolean;
+  vdevId?: string;
+  metaslabId?: string;
+  onlyValid?: boolean;
+  enabled?: boolean;
+}
+
+function buildSpacemapSearchParams(opts: SpacemapQueryOpts): string {
+  const params = new URLSearchParams();
+  if (opts.offset !== undefined && opts.offset > 0) params.set('offset', String(opts.offset));
+  if (opts.limit !== undefined) params.set('limit', String(opts.limit));
+  if (opts.op && opts.op !== 'all') params.set('op', opts.op);
+  if (opts.txg && opts.txg.trim()) params.set('txg', opts.txg.trim());
+  if (opts.minTxg && opts.minTxg.trim()) params.set('min_txg', opts.minTxg.trim());
+  if (opts.maxTxg && opts.maxTxg.trim()) params.set('max_txg', opts.maxTxg.trim());
+  if (opts.includeRangeTree !== undefined) {
+    params.set('include_range_tree', opts.includeRangeTree ? 'true' : 'false');
+  }
+  if (opts.vdevId && opts.vdevId.trim()) params.set('vdev_id', opts.vdevId.trim());
+  if (opts.metaslabId && opts.metaslabId.trim()) params.set('metaslab_id', opts.metaslabId.trim());
+  if (opts.onlyValid) params.set('only_valid', 'true');
+  return params.toString() ? `?${params.toString()}` : '';
+}
+
+export function useVdevMetaslabs(
+  pool: string | undefined,
+  vdevId: string | undefined
+) {
+  return useQuery({
+    queryKey: ['vdev-metaslabs', pool ?? '', vdevId ?? ''],
+    queryFn: () =>
+      apiFetch<VdevMetaslabsResponse>(
+        `/api/v1/pools/${encodeURIComponent(pool!)}/vdevs/${encodeURIComponent(vdevId!)}/metaslabs`
+      ),
+    enabled: Boolean(pool && vdevId !== undefined && vdevId !== ''),
+  });
+}
+
+export function useMetaslabSpacemap(
+  pool: string | undefined,
+  vdevId: string | undefined,
+  msId: string | undefined,
+  opts: SpacemapQueryOpts = {}
+) {
+  const qs = buildSpacemapSearchParams(opts);
+  return useQuery({
+    queryKey: [
+      'metaslab-spacemap',
+      pool ?? '',
+      vdevId ?? '',
+      msId ?? '',
+      opts.offset ?? 0,
+      opts.limit ?? 200,
+      opts.op ?? 'all',
+      opts.txg ?? '',
+      opts.minTxg ?? '',
+      opts.maxTxg ?? '',
+      opts.includeRangeTree ?? true,
+    ],
+    queryFn: () =>
+      apiFetch<MetaslabSpacemapResponse>(
+        `/api/v1/pools/${encodeURIComponent(pool!)}/vdevs/${encodeURIComponent(vdevId!)}/metaslabs/${encodeURIComponent(msId!)}/spacemap${qs}`
+      ),
+    enabled:
+      (opts.enabled ?? true) &&
+      Boolean(pool && vdevId !== undefined && vdevId !== '' && msId !== undefined && msId !== ''),
+  });
+}
+
+export function usePoolLogSpacemaps(pool: string | undefined) {
+  return useQuery({
+    queryKey: ['pool-log-spacemaps', pool ?? ''],
+    queryFn: () =>
+      apiFetch<PoolLogSpacemapsResponse>(
+        `/api/v1/pools/${encodeURIComponent(pool!)}/log-spacemaps`
+      ),
+    enabled: Boolean(pool),
+  });
+}
+
+export function useLogSpacemapEntries(
+  pool: string | undefined,
+  smObj: string | undefined,
+  opts: SpacemapQueryOpts = {}
+) {
+  const qs = buildSpacemapSearchParams(opts);
+  return useQuery({
+    queryKey: [
+      'log-spacemap-entries',
+      pool ?? '',
+      smObj ?? '',
+      opts.offset ?? 0,
+      opts.limit ?? 200,
+      opts.op ?? 'all',
+      opts.txg ?? '',
+      opts.minTxg ?? '',
+      opts.maxTxg ?? '',
+      opts.vdevId ?? '',
+      opts.metaslabId ?? '',
+      Boolean(opts.onlyValid),
+    ],
+    queryFn: () =>
+      apiFetch<LogSpacemapEntriesResponse>(
+        `/api/v1/pools/${encodeURIComponent(pool!)}/log-spacemaps/${encodeURIComponent(smObj!)}${qs}`
+      ),
+    enabled: (opts.enabled ?? true) && Boolean(pool && smObj !== undefined && smObj !== ''),
   });
 }
 

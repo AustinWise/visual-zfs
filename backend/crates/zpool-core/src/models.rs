@@ -840,3 +840,219 @@ pub fn parse_zdb_block_spec(spec: &str) -> Result<ReadDvaBlockParams, crate::err
         view_len: 0,
     })
 }
+
+// --- Phase 4: Allocation Internals (Metaslabs & Space Maps) ---
+
+/// Single power-of-2 bucket in a ZFS space map or range tree histogram.
+/// Represents free segments with size in `[2^shift, 2^(shift+1))` bytes.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HistogramBucket {
+    pub shift: u8,
+    pub min_bytes: String,
+    pub max_bytes: String,
+    pub count: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MetaslabGroupInfo {
+    pub class_name: String,
+    pub aliquot: String,
+    pub allocatable: bool,
+    pub initialized: bool,
+    pub no_free_space: bool,
+    pub ms_ready: String,
+    pub fragmentation: Option<u64>,
+    pub histogram: Vec<HistogramBucket>,
+    pub class_fragmentation: Option<u64>,
+    pub class_alloc: String,
+    pub class_space: String,
+    pub class_histogram: Vec<HistogramBucket>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MetaslabSummary {
+    pub id: String,
+    pub offset: String,
+    pub offset_hex: String,
+    pub size: String,
+    pub allocated: String,
+    pub free: String,
+    pub utilization_pct: f64,
+    pub free_pct: f64,
+    pub fragmentation: Option<u64>,
+    pub sm_object: String,
+    pub sm_length: String,
+    pub sm_length_hex: String,
+    pub sm_alloc: String,
+    pub sm_alloc_hex: String,
+    pub sm_shift: u8,
+    pub sm_blksz: u32,
+    pub unflushed_txg: String,
+    pub unflushed_allocs: String,
+    pub unflushed_frees: String,
+    pub on_disk_histogram: Vec<HistogramBucket>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LogSpacemapSummary {
+    pub sm_object: String,
+    pub txg: String,
+    pub nblocks: String,
+    pub mscount: String,
+    pub sm_length: String,
+    pub sm_length_hex: String,
+    pub sm_alloc: String,
+    pub sm_alloc_hex: String,
+    pub sm_blksz: u32,
+    pub total_entries: String,
+    pub valid_entries: String,
+    pub obsolete_entries: String,
+    pub alloc_entries: String,
+    pub free_entries: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VdevMetaslabsResponse {
+    pub pool: String,
+    pub vdev_id: String,
+    pub vdev_type: String,
+    pub vdev_guid: String,
+    pub vdev_guid_hex: String,
+    pub vdev_path: Option<String>,
+    pub alloc_bias: String,
+    pub is_concrete: bool,
+    pub ashift: u64,
+    pub asize: String,
+    pub alloc: String,
+    pub space: String,
+    pub metaslab_array: String,
+    pub metaslab_shift: u64,
+    pub metaslab_count: String,
+    pub ms_unflushed_phys_obj: String,
+    pub histogram_feature_active: bool,
+    pub log_spacemap_active: bool,
+    pub metaslab_group: Option<MetaslabGroupInfo>,
+    pub metaslabs: Vec<MetaslabSummary>,
+    pub log_spacemaps: Vec<LogSpacemapSummary>,
+    pub log_spacemap_total_entries: String,
+    pub log_spacemap_valid_entries: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MetaslabRangeTreeStats {
+    pub segments: String,
+    pub largest_allocatable: String,
+    pub free_space: String,
+    pub free_pct: f64,
+    pub in_memory_histogram: Vec<HistogramBucket>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SpaceMapEntry {
+    pub index: String,
+    pub op: String,
+    pub offset: String,
+    pub offset_hex: String,
+    pub end_offset: String,
+    pub end_offset_hex: String,
+    pub length: String,
+    pub length_hex: String,
+    pub txg: String,
+    pub sync_pass: String,
+    pub vdev_id: Option<String>,
+    pub metaslab_id: Option<String>,
+    pub is_obsolete: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MetaslabSpacemapResponse {
+    pub pool: String,
+    pub vdev_id: String,
+    pub metaslab: MetaslabSummary,
+    pub range_tree: Option<MetaslabRangeTreeStats>,
+    pub offset: u32,
+    pub limit: u32,
+    pub total_entries: String,
+    pub alloc_entries: String,
+    pub free_entries: String,
+    pub total_alloc_bytes: String,
+    pub total_free_bytes: String,
+    pub net_alloc_bytes: String,
+    pub consistent_with_summary: bool,
+    pub filtered_total: String,
+    pub filtered_alloc_entries: String,
+    pub filtered_free_entries: String,
+    pub filtered_alloc_bytes: String,
+    pub filtered_free_bytes: String,
+    pub has_more: bool,
+    pub next_offset: Option<u64>,
+    pub min_txg: Option<String>,
+    pub max_txg: Option<String>,
+    pub valid_entries: Option<String>,
+    pub obsolete_entries: Option<String>,
+    pub txgs: Vec<String>,
+    pub txgs_truncated: bool,
+    pub entries: Vec<SpaceMapEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PoolLogSpacemapsResponse {
+    pub pool: String,
+    pub feature_active: bool,
+    pub log_spacemaps: Vec<LogSpacemapSummary>,
+    pub total_entries: String,
+    pub valid_entries: String,
+    pub obsolete_entries: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LogSpacemapEntriesResponse {
+    pub pool: String,
+    pub sm_object: String,
+    pub log_txg: String,
+    pub nblocks: String,
+    pub mscount: String,
+    pub sm_length: String,
+    pub sm_length_hex: String,
+    pub sm_alloc: String,
+    pub sm_alloc_hex: String,
+    pub sm_blksz: u32,
+    pub offset: u32,
+    pub limit: u32,
+    pub total_entries: String,
+    pub alloc_entries: String,
+    pub free_entries: String,
+    pub total_alloc_bytes: String,
+    pub total_free_bytes: String,
+    pub net_alloc_bytes: String,
+    pub consistent_with_summary: bool,
+    pub filtered_total: String,
+    pub filtered_alloc_entries: String,
+    pub filtered_free_entries: String,
+    pub filtered_alloc_bytes: String,
+    pub filtered_free_bytes: String,
+    pub has_more: bool,
+    pub next_offset: Option<u64>,
+    pub min_txg: Option<String>,
+    pub max_txg: Option<String>,
+    pub valid_entries: Option<String>,
+    pub obsolete_entries: Option<String>,
+    pub txgs: Vec<String>,
+    pub txgs_truncated: bool,
+    pub entries: Vec<SpaceMapEntry>,
+}
+
+/// Filter & pagination options for querying metaslab or log space map entries.
+#[derive(Debug, Clone, Default)]
+pub struct SpacemapQueryParams {
+    pub offset: u32,
+    pub limit: u32,
+    pub op: Option<String>,
+    pub txg: Option<u64>,
+    pub min_txg: Option<u64>,
+    pub max_txg: Option<u64>,
+    pub load_range_tree: bool,
+    pub vdev_filter: Option<u64>,
+    pub ms_filter: Option<u64>,
+    pub only_valid: bool,
+}

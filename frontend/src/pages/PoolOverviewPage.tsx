@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router-dom';
-import { CheckCircle2, Cpu, FolderTree, Layers, Network, ShieldCheck, Tag } from 'lucide-react';
+import { CheckCircle2, Cpu, FolderTree, Grid2x2, Layers, Network, ShieldCheck, Tag } from 'lucide-react';
 import { formatUtcTimestamp, usePoolSummary, usePoolVdevs } from '../api/client';
 import { BlkptrCard } from '../components/BlkptrCard';
 import { NvlistTree } from '../components/NvlistTree';
@@ -60,6 +60,10 @@ export function PoolOverviewPage() {
           <Link to={`/pools/${encodeURIComponent(summary.name)}/vdevs`} className="btn">
             <Network size={14} />
             <span>Vdev Topology</span>
+          </Link>
+          <Link to={`/pools/${encodeURIComponent(summary.name)}/metaslabs`} className="btn">
+            <Grid2x2 size={14} />
+            <span>Metaslabs &amp; Space Maps</span>
           </Link>
           <Link to={`/pools/${encodeURIComponent(summary.name)}/labels`} className="btn">
             <Tag size={14} />

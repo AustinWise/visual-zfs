@@ -6,6 +6,7 @@ import {
   Disc,
   FolderOpen,
   FolderTree,
+  Grid2x2,
   HardDrive,
   Layers,
   Network,
@@ -231,6 +232,13 @@ export function AppLayout() {
               >
                 <Binary size={15} />
                 <span>Block Inspector (zdb -R)</span>
+              </NavLink>
+              <NavLink
+                to={`/pools/${encodeURIComponent(pool)}/metaslabs`}
+                className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+              >
+                <Grid2x2 size={15} />
+                <span>Metaslabs &amp; Space Maps</span>
               </NavLink>
             </nav>
           </div>

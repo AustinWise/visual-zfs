@@ -662,3 +662,172 @@ export interface PathResolveResponse {
   steps: PathStep[];
   object: DnodeDetail;
 }
+
+// --- Phase 4: Allocation Internals (Metaslabs & Space Maps) ---
+
+export interface HistogramBucket {
+  shift: number;
+  min_bytes: string;
+  max_bytes: string;
+  count: string;
+}
+
+export interface MetaslabGroupInfo {
+  class_name: string;
+  aliquot: string;
+  allocatable: boolean;
+  initialized: boolean;
+  no_free_space: boolean;
+  ms_ready: string;
+  fragmentation: number | null;
+  histogram: HistogramBucket[];
+  class_fragmentation: number | null;
+  class_alloc: string;
+  class_space: string;
+  class_histogram: HistogramBucket[];
+}
+
+export interface MetaslabSummary {
+  id: string;
+  offset: string;
+  offset_hex: string;
+  size: string;
+  allocated: string;
+  free: string;
+  utilization_pct: number;
+  free_pct: number;
+  fragmentation: number | null;
+  sm_object: string;
+  sm_length: string;
+  sm_length_hex: string;
+  sm_alloc: string;
+  sm_alloc_hex: string;
+  sm_shift: number;
+  sm_blksz: number;
+  unflushed_txg: string;
+  unflushed_allocs: string;
+  unflushed_frees: string;
+  on_disk_histogram: HistogramBucket[];
+}
+
+export interface LogSpacemapSummary {
+  sm_object: string;
+  txg: string;
+  nblocks: string;
+  mscount: string;
+  sm_length: string;
+  sm_length_hex: string;
+  sm_alloc: string;
+  sm_alloc_hex: string;
+  sm_blksz: number;
+  total_entries: string;
+  valid_entries: string;
+  obsolete_entries: string;
+  alloc_entries: string;
+  free_entries: string;
+}
+
+export interface VdevMetaslabsResponse {
+  pool: string;
+  vdev_id: string;
+  vdev_type: string;
+  vdev_guid: string;
+  vdev_guid_hex: string;
+  vdev_path: string | null;
+  alloc_bias: string;
+  is_concrete: boolean;
+  ashift: number;
+  asize: string;
+  alloc: string;
+  space: string;
+  metaslab_array: string;
+  metaslab_shift: number;
+  metaslab_count: string;
+  ms_unflushed_phys_obj: string;
+  histogram_feature_active: boolean;
+  log_spacemap_active: boolean;
+  metaslab_group: MetaslabGroupInfo | null;
+  metaslabs: MetaslabSummary[];
+  log_spacemaps: LogSpacemapSummary[];
+  log_spacemap_total_entries: string;
+  log_spacemap_valid_entries: string;
+}
+
+export interface MetaslabRangeTreeStats {
+  segments: string;
+  largest_allocatable: string;
+  free_space: string;
+  free_pct: number;
+  in_memory_histogram: HistogramBucket[];
+}
+
+export interface SpaceMapEntry {
+  index: string;
+  op: 'alloc' | 'free' | string;
+  offset: string;
+  offset_hex: string;
+  end_offset: string;
+  end_offset_hex: string;
+  length: string;
+  length_hex: string;
+  txg: string;
+  sync_pass: string;
+  vdev_id: string | null;
+  metaslab_id: string | null;
+  is_obsolete: boolean | null;
+}
+
+export interface SpaceMapEntriesCommon {
+  offset: number;
+  limit: number;
+  total_entries: string;
+  alloc_entries: string;
+  free_entries: string;
+  total_alloc_bytes: string;
+  total_free_bytes: string;
+  net_alloc_bytes: string;
+  consistent_with_summary: boolean;
+  filtered_total: string;
+  filtered_alloc_entries: string;
+  filtered_free_entries: string;
+  filtered_alloc_bytes: string;
+  filtered_free_bytes: string;
+  has_more: boolean;
+  next_offset: number | null;
+  min_txg: string | null;
+  max_txg: string | null;
+  valid_entries: string | null;
+  obsolete_entries: string | null;
+  txgs: string[];
+  txgs_truncated: boolean;
+  entries: SpaceMapEntry[];
+}
+
+export interface MetaslabSpacemapResponse extends SpaceMapEntriesCommon {
+  pool: string;
+  vdev_id: string;
+  metaslab: MetaslabSummary;
+  range_tree: MetaslabRangeTreeStats | null;
+}
+
+export interface PoolLogSpacemapsResponse {
+  pool: string;
+  feature_active: boolean;
+  log_spacemaps: LogSpacemapSummary[];
+  total_entries: string;
+  valid_entries: string;
+  obsolete_entries: string;
+}
+
+export interface LogSpacemapEntriesResponse extends SpaceMapEntriesCommon {
+  pool: string;
+  sm_object: string;
+  log_txg: string;
+  nblocks: string;
+  mscount: string;
+  sm_length: string;
+  sm_length_hex: string;
+  sm_alloc: string;
+  sm_alloc_hex: string;
+  sm_blksz: number;
+}

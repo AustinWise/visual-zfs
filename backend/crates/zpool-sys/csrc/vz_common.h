@@ -304,6 +304,80 @@ int vz_block_read_dva_json(
     size_t err_buf_len
 );
 
+/*
+ * Inspect metaslab group, metaslab summaries, fragmentation metrics,
+ * histograms (vdev group, class, and per-metaslab on-disk), and pool log
+ * space maps for a top-level vdev (equivalent to `zdb -m` / `zdb -mm` / `zdb -M`).
+ * Caller must free *out_json via vz_free_str().
+ */
+int vz_spa_get_vdev_metaslabs_json(
+    vz_spa_t *spa,
+    uint64_t vdev_id,
+    char **out_json,
+    char *err_buf,
+    size_t err_buf_len
+);
+
+typedef struct vz_spacemap_query {
+    uint32_t offset;
+    uint32_t limit;
+    uint8_t  has_txg;
+    uint8_t  has_min_txg;
+    uint8_t  has_max_txg;
+    uint8_t  op_filter;        /* 0 = all, 1 = alloc, 2 = free */
+    uint8_t  load_range_tree;  /* 1 = call metaslab_load() for in-memory stats/histogram */
+    uint8_t  has_vdev_filter;
+    uint8_t  has_ms_filter;
+    uint8_t  only_valid;       /* for log space maps: skip obsolete entries */
+    uint64_t txg;
+    uint64_t min_txg;
+    uint64_t max_txg;
+    uint64_t vdev_filter;
+    uint64_t ms_filter;
+} vz_spacemap_query_t;
+
+/*
+ * Paginate space map entries for a specific metaslab via `space_map_iterate()`,
+ * with optional TXG / alloc-vs-free filtering and optional live range tree
+ * loading (`zdb -mmm` / `zdb -mmmm`).
+ * Caller must free *out_json via vz_free_str().
+ */
+int vz_spa_get_metaslab_spacemap_json(
+    vz_spa_t *spa,
+    uint64_t vdev_id,
+    uint64_t ms_id,
+    const vz_spacemap_query_t *query,
+    char **out_json,
+    char *err_buf,
+    size_t err_buf_len
+);
+
+/*
+ * List all pool-wide log space maps (`spa_sm_logs_by_txg`) with obsolete/valid
+ * entry statistics (`zdb -m` Log Space Maps section).
+ * Caller must free *out_json via vz_free_str().
+ */
+int vz_spa_get_log_spacemaps_json(
+    vz_spa_t *spa,
+    char **out_json,
+    char *err_buf,
+    size_t err_buf_len
+);
+
+/*
+ * Paginate entries of a pool log space map (`sm_obj`) via `space_map_iterate()`,
+ * annotating each entry with vdev, computed metaslab ID, and obsolete status.
+ * Caller must free *out_json via vz_free_str().
+ */
+int vz_spa_get_log_spacemap_entries_json(
+    vz_spa_t *spa,
+    uint64_t sm_obj,
+    const vz_spacemap_query_t *query,
+    char **out_json,
+    char *err_buf,
+    size_t err_buf_len
+);
+
 #ifdef __cplusplus
 }
 #endif

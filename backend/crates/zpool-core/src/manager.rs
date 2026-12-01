@@ -7,9 +7,11 @@ use serde_json::Value;
 
 use crate::error::ZpoolError;
 use crate::models::{
-    pool_state_name, BlockReadResponse, DiscoveredPool, LabelInspection, ObjectBlocksResponse,
+    pool_state_name, BlockReadResponse, DiscoveredPool, LabelInspection,
+    LogSpacemapEntriesResponse, MetaslabSpacemapResponse, ObjectBlocksResponse,
     ObjectDetailResponse, ObjectListResponse, PathResolveResponse, PoolDatasetsResponse,
-    PoolListResponse, PoolSummary, ReadDvaBlockParams, ReadObjectBlockParams, VdevTreeResponse,
+    PoolListResponse, PoolLogSpacemapsResponse, PoolSummary, ReadDvaBlockParams,
+    ReadObjectBlockParams, SpacemapQueryParams, VdevMetaslabsResponse, VdevTreeResponse,
 };
 use crate::runtime::{
     discover_pools_raw, read_labels_raw, LibzpoolGuard, SpaHandle, DEFAULT_ARC_MAX_BYTES,
@@ -129,6 +131,36 @@ enum WorkerCmd {
     ReadLabels {
         path: String,
         reply: Sender<Result<LabelInspection, ZpoolError>>,
+    },
+    GetVdevMetaslabs {
+        name: String,
+        vdev_id: u64,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+        reply: Sender<Result<VdevMetaslabsResponse, ZpoolError>>,
+    },
+    GetMetaslabSpacemap {
+        name: String,
+        vdev_id: u64,
+        ms_id: u64,
+        params: SpacemapQueryParams,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+        reply: Sender<Result<MetaslabSpacemapResponse, ZpoolError>>,
+    },
+    GetLogSpacemaps {
+        name: String,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+        reply: Sender<Result<PoolLogSpacemapsResponse, ZpoolError>>,
+    },
+    GetLogSpacemapEntries {
+        name: String,
+        sm_obj: u64,
+        params: SpacemapQueryParams,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+        reply: Sender<Result<LogSpacemapEntriesResponse, ZpoolError>>,
     },
     Shutdown,
 }
@@ -359,6 +391,70 @@ impl PoolManager {
                         }
                         WorkerCmd::ReadLabels { path, reply } => {
                             let res = state.read_labels(&path);
+                            let _ = reply.send(res);
+                        }
+                        WorkerCmd::GetVdevMetaslabs {
+                            name,
+                            vdev_id,
+                            search_dir,
+                            cachefile,
+                            reply,
+                        } => {
+                            let res = state.get_vdev_metaslabs(
+                                &name,
+                                vdev_id,
+                                search_dir.as_deref(),
+                                cachefile.as_deref(),
+                            );
+                            let _ = reply.send(res);
+                        }
+                        WorkerCmd::GetMetaslabSpacemap {
+                            name,
+                            vdev_id,
+                            ms_id,
+                            params,
+                            search_dir,
+                            cachefile,
+                            reply,
+                        } => {
+                            let res = state.get_metaslab_spacemap(
+                                &name,
+                                vdev_id,
+                                ms_id,
+                                &params,
+                                search_dir.as_deref(),
+                                cachefile.as_deref(),
+                            );
+                            let _ = reply.send(res);
+                        }
+                        WorkerCmd::GetLogSpacemaps {
+                            name,
+                            search_dir,
+                            cachefile,
+                            reply,
+                        } => {
+                            let res = state.get_log_spacemaps(
+                                &name,
+                                search_dir.as_deref(),
+                                cachefile.as_deref(),
+                            );
+                            let _ = reply.send(res);
+                        }
+                        WorkerCmd::GetLogSpacemapEntries {
+                            name,
+                            sm_obj,
+                            params,
+                            search_dir,
+                            cachefile,
+                            reply,
+                        } => {
+                            let res = state.get_log_spacemap_entries(
+                                &name,
+                                sm_obj,
+                                &params,
+                                search_dir.as_deref(),
+                                cachefile.as_deref(),
+                            );
                             let _ = reply.send(res);
                         }
                         WorkerCmd::Shutdown => break,
@@ -628,6 +724,90 @@ impl PoolManager {
         let (reply, rx) = mpsc::channel();
         self.tx
             .send(WorkerCmd::ReadLabels { path, reply })
+            .map_err(|_| ZpoolError::WorkerClosed)?;
+        rx.recv().map_err(|_| ZpoolError::WorkerClosed)?
+    }
+
+    pub fn get_vdev_metaslabs(
+        &self,
+        name: String,
+        vdev_id: u64,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+    ) -> Result<VdevMetaslabsResponse, ZpoolError> {
+        let (reply, rx) = mpsc::channel();
+        self.tx
+            .send(WorkerCmd::GetVdevMetaslabs {
+                name,
+                vdev_id,
+                search_dir,
+                cachefile,
+                reply,
+            })
+            .map_err(|_| ZpoolError::WorkerClosed)?;
+        rx.recv().map_err(|_| ZpoolError::WorkerClosed)?
+    }
+
+    pub fn get_metaslab_spacemap(
+        &self,
+        name: String,
+        vdev_id: u64,
+        ms_id: u64,
+        params: SpacemapQueryParams,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+    ) -> Result<MetaslabSpacemapResponse, ZpoolError> {
+        let (reply, rx) = mpsc::channel();
+        self.tx
+            .send(WorkerCmd::GetMetaslabSpacemap {
+                name,
+                vdev_id,
+                ms_id,
+                params,
+                search_dir,
+                cachefile,
+                reply,
+            })
+            .map_err(|_| ZpoolError::WorkerClosed)?;
+        rx.recv().map_err(|_| ZpoolError::WorkerClosed)?
+    }
+
+    pub fn get_log_spacemaps(
+        &self,
+        name: String,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+    ) -> Result<PoolLogSpacemapsResponse, ZpoolError> {
+        let (reply, rx) = mpsc::channel();
+        self.tx
+            .send(WorkerCmd::GetLogSpacemaps {
+                name,
+                search_dir,
+                cachefile,
+                reply,
+            })
+            .map_err(|_| ZpoolError::WorkerClosed)?;
+        rx.recv().map_err(|_| ZpoolError::WorkerClosed)?
+    }
+
+    pub fn get_log_spacemap_entries(
+        &self,
+        name: String,
+        sm_obj: u64,
+        params: SpacemapQueryParams,
+        search_dir: Option<String>,
+        cachefile: Option<String>,
+    ) -> Result<LogSpacemapEntriesResponse, ZpoolError> {
+        let (reply, rx) = mpsc::channel();
+        self.tx
+            .send(WorkerCmd::GetLogSpacemapEntries {
+                name,
+                sm_obj,
+                params,
+                search_dir,
+                cachefile,
+                reply,
+            })
             .map_err(|_| ZpoolError::WorkerClosed)?;
         rx.recv().map_err(|_| ZpoolError::WorkerClosed)?
     }
@@ -1064,5 +1244,51 @@ impl WorkerState {
         let valid_path = self.validate_path(raw_path)?;
         let path_str = valid_path.to_string_lossy().into_owned();
         read_labels_raw(&path_str)
+    }
+
+    fn get_vdev_metaslabs(
+        &mut self,
+        name: &str,
+        vdev_id: u64,
+        search_dir: Option<&str>,
+        cachefile: Option<&str>,
+    ) -> Result<VdevMetaslabsResponse, ZpoolError> {
+        let session = self.ensure_open(name, search_dir, cachefile)?;
+        session.spa.vdev_metaslabs(vdev_id)
+    }
+
+    fn get_metaslab_spacemap(
+        &mut self,
+        name: &str,
+        vdev_id: u64,
+        ms_id: u64,
+        params: &SpacemapQueryParams,
+        search_dir: Option<&str>,
+        cachefile: Option<&str>,
+    ) -> Result<MetaslabSpacemapResponse, ZpoolError> {
+        let session = self.ensure_open(name, search_dir, cachefile)?;
+        session.spa.metaslab_spacemap(vdev_id, ms_id, params)
+    }
+
+    fn get_log_spacemaps(
+        &mut self,
+        name: &str,
+        search_dir: Option<&str>,
+        cachefile: Option<&str>,
+    ) -> Result<PoolLogSpacemapsResponse, ZpoolError> {
+        let session = self.ensure_open(name, search_dir, cachefile)?;
+        session.spa.log_spacemaps()
+    }
+
+    fn get_log_spacemap_entries(
+        &mut self,
+        name: &str,
+        sm_obj: u64,
+        params: &SpacemapQueryParams,
+        search_dir: Option<&str>,
+        cachefile: Option<&str>,
+    ) -> Result<LogSpacemapEntriesResponse, ZpoolError> {
+        let session = self.ensure_open(name, search_dir, cachefile)?;
+        session.spa.log_spacemap_entries(sm_obj, params)
     }
 }

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Disc, HardDrive, Layers, Server, Tag } from 'lucide-react';
+import { Disc, Grid2x2, HardDrive, Layers, Server, Tag } from 'lucide-react';
 import type { VdevNode } from '../api/types';
 import { formatBytes } from '../api/client';
 
@@ -81,6 +81,16 @@ export function VdevTopologyTree({ node, poolName, highlightVdevId }: VdevTopolo
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {node.metaslab_count !== '0' && node.type !== 'root' && (
+              <Link
+                to={`/pools/${encodeURIComponent(poolName)}/vdevs/${encodeURIComponent(node.id)}/metaslabs`}
+                className="btn btn-sm"
+                style={{ textDecoration: 'none' }}
+              >
+                <Grid2x2 size={12} />
+                <span>Metaslabs ({node.metaslab_count})</span>
+              </Link>
+            )}
             {node.is_leaf && node.path && (
               <Link
                 to={`/pools/${encodeURIComponent(poolName)}/labels?path=${encodeURIComponent(node.path)}`}

@@ -15,7 +15,7 @@ use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 use zpool_core::{
     parse_checksum_str, parse_object_id, parse_u64_flexible, parse_zdb_block_spec, PoolManager,
-    PoolManagerConfig, ReadDvaBlockParams, ReadObjectBlockParams, ZpoolError,
+    PoolManagerConfig, ReadDvaBlockParams, ReadObjectBlockParams, SpacemapQueryParams, ZpoolError,
     DEFAULT_ARC_MAX_BYTES,
 };
 
@@ -40,6 +40,22 @@ struct OpenPoolBody {
 #[derive(Debug, Deserialize)]
 struct LabelsQuery {
     path: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SpacemapQuery {
+    offset: Option<u32>,
+    limit: Option<u32>,
+    op: Option<String>,
+    txg: Option<String>,
+    min_txg: Option<String>,
+    max_txg: Option<String>,
+    include_range_tree: Option<bool>,
+    vdev_id: Option<String>,
+    metaslab_id: Option<String>,
+    only_valid: Option<bool>,
+    search_dir: Option<String>,
+    cachefile: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -507,6 +523,108 @@ async fn get_labels(
     Ok(Json(res))
 }
 
+fn parse_opt_u64(raw: Option<&str>, field: &str) -> Result<Option<u64>, ApiError> {
+    match raw.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(s) => s
+            .parse::<u64>()
+            .map(Some)
+            .map_err(|_| ApiError::from(ZpoolError::InvalidInput(format!("invalid {field} '{s}'")))),
+        None => Ok(None),
+    }
+}
+
+fn build_spacemap_params(
+    query: &SpacemapQuery,
+    default_range_tree: bool,
+) -> Result<SpacemapQueryParams, ApiError> {
+    Ok(SpacemapQueryParams {
+        offset: query.offset.unwrap_or(0),
+        limit: query.limit.unwrap_or(200),
+        op: query.op.clone(),
+        txg: parse_opt_u64(query.txg.as_deref(), "txg")?,
+        min_txg: parse_opt_u64(query.min_txg.as_deref(), "min_txg")?,
+        max_txg: parse_opt_u64(query.max_txg.as_deref(), "max_txg")?,
+        load_range_tree: query.include_range_tree.unwrap_or(default_range_tree),
+        vdev_filter: parse_opt_u64(query.vdev_id.as_deref(), "vdev_id")?,
+        ms_filter: parse_opt_u64(query.metaslab_id.as_deref(), "metaslab_id")?,
+        only_valid: query.only_valid.unwrap_or(false),
+    })
+}
+
+async fn get_vdev_metaslabs(
+    State(state): State<AppState>,
+    Path((pool, vdev_id_str)): Path<(String, String)>,
+    Query(query): Query<PoolSourceQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let vdev_id = vdev_id_str.trim().parse::<u64>().map_err(|_| {
+        ApiError::from(ZpoolError::InvalidInput(format!(
+            "invalid vdev_id '{vdev_id_str}'"
+        )))
+    })?;
+    let manager = Arc::clone(&state.manager);
+    let res = run_blocking(move || {
+        manager.get_vdev_metaslabs(pool, vdev_id, query.search_dir, query.cachefile)
+    })
+    .await?;
+    Ok(Json(res))
+}
+
+async fn get_metaslab_spacemap(
+    State(state): State<AppState>,
+    Path((pool, vdev_id_str, ms_id_str)): Path<(String, String, String)>,
+    Query(query): Query<SpacemapQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let vdev_id = vdev_id_str.trim().parse::<u64>().map_err(|_| {
+        ApiError::from(ZpoolError::InvalidInput(format!(
+            "invalid vdev_id '{vdev_id_str}'"
+        )))
+    })?;
+    let ms_id = ms_id_str.trim().parse::<u64>().map_err(|_| {
+        ApiError::from(ZpoolError::InvalidInput(format!(
+            "invalid ms_id '{ms_id_str}'"
+        )))
+    })?;
+    let params = build_spacemap_params(&query, true)?;
+    let manager = Arc::clone(&state.manager);
+    let res = run_blocking(move || {
+        manager.get_metaslab_spacemap(pool, vdev_id, ms_id, params, query.search_dir, query.cachefile)
+    })
+    .await?;
+    Ok(Json(res))
+}
+
+async fn get_pool_log_spacemaps(
+    State(state): State<AppState>,
+    Path(pool): Path<String>,
+    Query(query): Query<PoolSourceQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let manager = Arc::clone(&state.manager);
+    let res = run_blocking(move || {
+        manager.get_log_spacemaps(pool, query.search_dir, query.cachefile)
+    })
+    .await?;
+    Ok(Json(res))
+}
+
+async fn get_log_spacemap_entries(
+    State(state): State<AppState>,
+    Path((pool, sm_obj_str)): Path<(String, String)>,
+    Query(query): Query<SpacemapQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let sm_obj = sm_obj_str.trim().parse::<u64>().map_err(|_| {
+        ApiError::from(ZpoolError::InvalidInput(format!(
+            "invalid log space map object '{sm_obj_str}'"
+        )))
+    })?;
+    let params = build_spacemap_params(&query, false)?;
+    let manager = Arc::clone(&state.manager);
+    let res = run_blocking(move || {
+        manager.get_log_spacemap_entries(pool, sm_obj, params, query.search_dir, query.cachefile)
+    })
+    .await?;
+    Ok(Json(res))
+}
+
 fn build_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
     let cors = CorsLayer::new()
         .allow_origin([
@@ -543,6 +661,22 @@ fn build_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
             get(resolve_objset_path),
         )
         .route("/api/v1/pools/{pool}/blocks/read", post(read_pool_block))
+        .route(
+            "/api/v1/pools/{pool}/vdevs/{vdev_id}/metaslabs",
+            get(get_vdev_metaslabs),
+        )
+        .route(
+            "/api/v1/pools/{pool}/vdevs/{vdev_id}/metaslabs/{ms_id}/spacemap",
+            get(get_metaslab_spacemap),
+        )
+        .route(
+            "/api/v1/pools/{pool}/log-spacemaps",
+            get(get_pool_log_spacemaps),
+        )
+        .route(
+            "/api/v1/pools/{pool}/log-spacemaps/{sm_obj}",
+            get(get_log_spacemap_entries),
+        )
         .route("/api/v1/labels", get(get_labels))
         .with_state(state);
 

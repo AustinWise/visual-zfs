@@ -7,14 +7,18 @@ use zpool_sys::{
     vz_discover_pools_json, vz_fini, vz_free_str, vz_init, vz_objset_get_blocks_json,
     vz_objset_get_object_json, vz_objset_list_objects_json, vz_objset_resolve_path_json,
     vz_pool_info_t, vz_read_labels_json, vz_spa_close, vz_spa_get_datasets_json,
-    vz_spa_get_summary, vz_spa_get_vdev_tree_json, vz_spa_open, vz_spa_t, vz_uberblock_t,
+    vz_spa_get_log_spacemap_entries_json, vz_spa_get_log_spacemaps_json,
+    vz_spa_get_metaslab_spacemap_json, vz_spa_get_summary, vz_spa_get_vdev_metaslabs_json,
+    vz_spa_get_vdev_tree_json, vz_spa_open, vz_spa_t, vz_spacemap_query_t, vz_uberblock_t,
 };
 
 use crate::error::ZpoolError;
 use crate::models::{
-    pool_state_name, BlkptrInfo, BlockReadResponse, DvaInfo, LabelInspection, ObjectBlocksResponse,
+    pool_state_name, BlkptrInfo, BlockReadResponse, DvaInfo, LabelInspection,
+    LogSpacemapEntriesResponse, MetaslabSpacemapResponse, ObjectBlocksResponse,
     ObjectDetailResponse, ObjectListResponse, PathResolveResponse, PoolDatasetsResponse,
-    PoolSummary, ReadDvaBlockParams, ReadObjectBlockParams, UberblockInfo, VdevTreeResponse,
+    PoolLogSpacemapsResponse, PoolSummary, ReadDvaBlockParams, ReadObjectBlockParams,
+    SpacemapQueryParams, UberblockInfo, VdevMetaslabsResponse, VdevTreeResponse,
 };
 
 /// Default ARC cap (256 MiB), matching OpenZFS `zdb`.
@@ -452,6 +456,166 @@ impl SpaHandle {
         let json_str = take_c_string(json_ptr);
         Ok(serde_json::from_str(&json_str)?)
     }
+
+    pub fn vdev_metaslabs(&self, vdev_id: u64) -> Result<VdevMetaslabsResponse, ZpoolError> {
+        let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut err_buf = [0i8; 512];
+
+        let rc = unsafe {
+            vz_spa_get_vdev_metaslabs_json(
+                self.ptr,
+                vdev_id,
+                &mut json_ptr,
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+
+        if rc != 0 {
+            if !json_ptr.is_null() {
+                unsafe { vz_free_str(json_ptr) };
+            }
+            return Err(map_errno(rc, &format!("vdev {vdev_id}"), &err_buf, false));
+        }
+
+        let json_str = take_c_string(json_ptr);
+        Ok(serde_json::from_str(&json_str)?)
+    }
+
+    pub fn metaslab_spacemap(
+        &self,
+        vdev_id: u64,
+        ms_id: u64,
+        params: &SpacemapQueryParams,
+    ) -> Result<MetaslabSpacemapResponse, ZpoolError> {
+        let raw_query = build_spacemap_query(params)?;
+        let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut err_buf = [0i8; 512];
+
+        let rc = unsafe {
+            vz_spa_get_metaslab_spacemap_json(
+                self.ptr,
+                vdev_id,
+                ms_id,
+                &raw_query as *const vz_spacemap_query_t,
+                &mut json_ptr,
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+
+        if rc != 0 {
+            if !json_ptr.is_null() {
+                unsafe { vz_free_str(json_ptr) };
+            }
+            return Err(map_errno(
+                rc,
+                &format!("vdev {vdev_id} metaslab {ms_id}"),
+                &err_buf,
+                false,
+            ));
+        }
+
+        let json_str = take_c_string(json_ptr);
+        Ok(serde_json::from_str(&json_str)?)
+    }
+
+    pub fn log_spacemaps(&self) -> Result<PoolLogSpacemapsResponse, ZpoolError> {
+        let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut err_buf = [0i8; 512];
+
+        let rc = unsafe {
+            vz_spa_get_log_spacemaps_json(
+                self.ptr,
+                &mut json_ptr,
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+
+        if rc != 0 {
+            if !json_ptr.is_null() {
+                unsafe { vz_free_str(json_ptr) };
+            }
+            return Err(map_errno(rc, "log_spacemaps", &err_buf, false));
+        }
+
+        let json_str = take_c_string(json_ptr);
+        Ok(serde_json::from_str(&json_str)?)
+    }
+
+    pub fn log_spacemap_entries(
+        &self,
+        sm_obj: u64,
+        params: &SpacemapQueryParams,
+    ) -> Result<LogSpacemapEntriesResponse, ZpoolError> {
+        let raw_query = build_spacemap_query(params)?;
+        let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut err_buf = [0i8; 512];
+
+        let rc = unsafe {
+            vz_spa_get_log_spacemap_entries_json(
+                self.ptr,
+                sm_obj,
+                &raw_query as *const vz_spacemap_query_t,
+                &mut json_ptr,
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+
+        if rc != 0 {
+            if !json_ptr.is_null() {
+                unsafe { vz_free_str(json_ptr) };
+            }
+            return Err(map_errno(
+                rc,
+                &format!("log spacemap {sm_obj}"),
+                &err_buf,
+                false,
+            ));
+        }
+
+        let json_str = take_c_string(json_ptr);
+        Ok(serde_json::from_str(&json_str)?)
+    }
+}
+
+fn build_spacemap_query(params: &SpacemapQueryParams) -> Result<vz_spacemap_query_t, ZpoolError> {
+    let op_filter = match params
+        .op
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        None => 0u8,
+        Some(s) if s.eq_ignore_ascii_case("all") => 0u8,
+        Some(s) if s.eq_ignore_ascii_case("alloc") || s.eq_ignore_ascii_case("a") => 1u8,
+        Some(s) if s.eq_ignore_ascii_case("free") || s.eq_ignore_ascii_case("f") => 2u8,
+        Some(other) => {
+            return Err(ZpoolError::InvalidInput(format!(
+                "invalid space map op filter '{other}' (expected 'alloc', 'free', or 'all')"
+            )));
+        }
+    };
+
+    Ok(vz_spacemap_query_t {
+        offset: params.offset,
+        limit: params.limit,
+        has_txg: u8::from(params.txg.is_some()),
+        has_min_txg: u8::from(params.min_txg.is_some()),
+        has_max_txg: u8::from(params.max_txg.is_some()),
+        op_filter,
+        load_range_tree: u8::from(params.load_range_tree),
+        has_vdev_filter: u8::from(params.vdev_filter.is_some()),
+        has_ms_filter: u8::from(params.ms_filter.is_some()),
+        only_valid: u8::from(params.only_valid),
+        txg: params.txg.unwrap_or(0),
+        min_txg: params.min_txg.unwrap_or(0),
+        max_txg: params.max_txg.unwrap_or(0),
+        vdev_filter: params.vdev_filter.unwrap_or(0),
+        ms_filter: params.ms_filter.unwrap_or(0),
+    })
 }
 
 impl Drop for SpaHandle {

@@ -9,11 +9,14 @@ pub use models::{
     parse_checksum_str, parse_object_id, parse_u64_flexible, parse_zdb_block_spec, BlkptrInfo,
     BlockChecksumStatus, BlockReadResponse, BlockTreeEntry, BlockTreeParent, BlockVdevRef,
     BookmarkInfo, CloneRef, ComputedChecksum, DatasetInfo, DiscoveredPool, DnodeDetail,
-    DnodeSummary, DslDatasetBonus, DslDirBonus, DslDirNode, DvaInfo, IndirectBlkptrEntry,
-    LabelInspection, MosSummary, ObjectBlocksResponse, ObjectDetailResponse, ObjectListResponse,
-    ObjectPayload, ObjsetSummary, PathResolveResponse, PathStep, PoolDatasetsResponse,
-    PoolFeatureInfo, PoolListResponse, PoolSummary, ReadDvaBlockParams, ReadObjectBlockParams,
-    SaAttrLayoutEntry, SaAttrRegEntry, UberblockInfo, UsedBreakdown, VdevLabelInfo, VdevNode,
+    DnodeSummary, DslDatasetBonus, DslDirBonus, DslDirNode, DvaInfo, HistogramBucket,
+    IndirectBlkptrEntry, LabelInspection, LogSpacemapEntriesResponse, LogSpacemapSummary,
+    MetaslabGroupInfo, MetaslabRangeTreeStats, MetaslabSpacemapResponse, MetaslabSummary,
+    MosSummary, ObjectBlocksResponse, ObjectDetailResponse, ObjectListResponse, ObjectPayload,
+    ObjsetSummary, PathResolveResponse, PathStep, PoolDatasetsResponse, PoolFeatureInfo,
+    PoolListResponse, PoolLogSpacemapsResponse, PoolSummary, ReadDvaBlockParams,
+    ReadObjectBlockParams, SaAttrLayoutEntry, SaAttrRegEntry, SpaceMapEntry, SpacemapQueryParams,
+    UberblockInfo, UsedBreakdown, VdevLabelInfo, VdevMetaslabsResponse, VdevNode,
     VdevTreeResponse, ZapEntry, ZapStats, ZplDirEntry,
 };
 pub use runtime::DEFAULT_ARC_MAX_BYTES;
@@ -833,7 +836,254 @@ mod tests {
         assert!(read_dva_ind.decompressed);
         assert_eq!(read_dva_ind.indirect_blkptrs.len(), 2);
 
-        // 18. Close session
+        // --- Phase 4: Allocation Internals (Metaslabs, Histograms, Space Maps & Log Space Maps) ---
+
+        // 18. Vdev Metaslabs, Group & Pool Histograms (`zdb -m`, `zdb -mm`, `zdb -M`)
+        let vdev_ms = manager
+            .get_vdev_metaslabs("test-pool".to_string(), 0, None, None)
+            .expect("get_vdev_metaslabs(0) should succeed");
+        assert_eq!(vdev_ms.pool, "test-pool");
+        assert_eq!(vdev_ms.vdev_id, "0");
+        assert_eq!(vdev_ms.vdev_type, "file");
+        assert_eq!(vdev_ms.alloc_bias, "normal");
+        assert_eq!(vdev_ms.metaslab_array, "132");
+        assert_eq!(vdev_ms.metaslab_shift, 24);
+        assert_eq!(vdev_ms.metaslab_count, "3");
+        assert_eq!(vdev_ms.ms_unflushed_phys_obj, "136");
+        assert!(vdev_ms.histogram_feature_active);
+        assert!(vdev_ms.log_spacemap_active);
+
+        let mg = vdev_ms
+            .metaslab_group
+            .as_ref()
+            .expect("metaslab_group should be present");
+        assert_eq!(mg.class_name, "normal");
+        assert_eq!(mg.fragmentation, Some(24));
+        assert_eq!(mg.class_fragmentation, Some(24));
+        let mg_bucket = |shift: u8| -> &str {
+            mg.histogram
+                .iter()
+                .find(|b| b.shift == shift)
+                .map(|b| b.count.as_str())
+                .unwrap_or("0")
+        };
+        assert_eq!(mg_bucket(9), "14");
+        assert_eq!(mg_bucket(10), "38");
+        assert_eq!(mg_bucket(11), "17");
+        assert_eq!(mg_bucket(12), "17");
+        assert_eq!(mg_bucket(13), "10");
+        assert_eq!(mg_bucket(14), "10");
+        assert_eq!(mg_bucket(15), "8");
+        assert_eq!(mg_bucket(23), "3");
+
+        assert_eq!(vdev_ms.metaslabs.len(), 3);
+        let ms0 = &vdev_ms.metaslabs[0];
+        assert_eq!(ms0.id, "0");
+        assert_eq!(ms0.offset_hex, "0x0");
+        assert_eq!(ms0.size, "16777216");
+        assert_eq!(ms0.sm_object, "138");
+        assert_eq!(ms0.sm_length_hex, "0x398");
+        assert_eq!(ms0.sm_alloc_hex, "0x12e00");
+        assert_eq!(ms0.fragmentation, Some(24));
+        assert_eq!(ms0.unflushed_txg, "201");
+        assert_eq!(
+            ms0.on_disk_histogram
+                .iter()
+                .find(|b| b.shift == 9)
+                .map(|b| b.count.as_str()),
+            Some("5")
+        );
+        assert_eq!(
+            ms0.on_disk_histogram
+                .iter()
+                .find(|b| b.shift == 10)
+                .map(|b| b.count.as_str()),
+            Some("14")
+        );
+        assert_eq!(
+            ms0.on_disk_histogram
+                .iter()
+                .find(|b| b.shift == 23)
+                .map(|b| b.count.as_str()),
+            Some("1")
+        );
+
+        let ms1 = &vdev_ms.metaslabs[1];
+        assert_eq!(ms1.id, "1");
+        assert_eq!(ms1.offset_hex, "0x1000000");
+        assert_eq!(ms1.sm_object, "137");
+        assert_eq!(ms1.sm_length_hex, "0x2f0");
+        assert_eq!(ms1.sm_alloc_hex, "0x12e00");
+        assert_eq!(ms1.unflushed_txg, "201");
+
+        let ms2 = &vdev_ms.metaslabs[2];
+        assert_eq!(ms2.id, "2");
+        assert_eq!(ms2.offset_hex, "0x2000000");
+        assert_eq!(ms2.sm_object, "135");
+        assert_eq!(ms2.sm_length_hex, "0x248");
+        assert_eq!(ms2.sm_alloc_hex, "0x9800");
+        assert_eq!(ms2.unflushed_txg, "201");
+
+        // 19. Metaslab Space Map Entries, In-Memory Range Tree & Filtering (`zdb -mmm` / `-mmmm`)
+        let sm0 = manager
+            .get_metaslab_spacemap(
+                "test-pool".to_string(),
+                0,
+                0,
+                SpacemapQueryParams {
+                    offset: 0,
+                    limit: 20,
+                    load_range_tree: true,
+                    ..Default::default()
+                },
+                None,
+                None,
+            )
+            .expect("metaslab 0 spacemap should load");
+        assert!(sm0.consistent_with_summary);
+        assert_eq!(sm0.net_alloc_bytes, "77312");
+        assert_eq!(sm0.entries.len(), 20);
+        assert!(sm0.has_more);
+        assert_eq!(sm0.next_offset, Some(20));
+        assert_eq!(sm0.entries[0].op, "alloc");
+        assert_eq!(sm0.entries[0].offset_hex, "0x0");
+        assert_eq!(sm0.entries[0].end_offset_hex, "0x2dff");
+        assert_eq!(sm0.entries[0].length_hex, "0x2e00");
+        assert_eq!(sm0.entries[0].txg, "5");
+        assert_eq!(sm0.entries[0].sync_pass, "1");
+
+        let rt0 = sm0
+            .range_tree
+            .as_ref()
+            .expect("in-memory range tree stats should load");
+        assert_eq!(rt0.segments, "8");
+        assert_eq!(
+            rt0.in_memory_histogram
+                .iter()
+                .find(|b| b.shift == 9)
+                .map(|b| b.count.as_str()),
+            Some("2")
+        );
+        assert_eq!(
+            rt0.in_memory_histogram
+                .iter()
+                .find(|b| b.shift == 10)
+                .map(|b| b.count.as_str()),
+            Some("8")
+        );
+        assert_eq!(
+            rt0.in_memory_histogram
+                .iter()
+                .find(|b| b.shift == 23)
+                .map(|b| b.count.as_str()),
+            Some("1")
+        );
+
+        // Filter metaslab 0 space map to TXG 23 + FREE entries (6 entries in `zdb -mmmm`)
+        let sm0_txg23_free = manager
+            .get_metaslab_spacemap(
+                "test-pool".to_string(),
+                0,
+                0,
+                SpacemapQueryParams {
+                    offset: 0,
+                    limit: 50,
+                    op: Some("free".to_string()),
+                    txg: Some(23),
+                    load_range_tree: false,
+                    ..Default::default()
+                },
+                None,
+                None,
+            )
+            .expect("filtered metaslab 0 spacemap should load");
+        assert_eq!(sm0_txg23_free.filtered_total, "6");
+        assert_eq!(sm0_txg23_free.entries.len(), 6);
+        assert!(!sm0_txg23_free.has_more);
+        assert!(sm0_txg23_free
+            .entries
+            .iter()
+            .all(|e| e.op == "free" && e.txg == "23"));
+        assert_eq!(sm0_txg23_free.entries[0].offset_hex, "0x1400");
+        assert_eq!(sm0_txg23_free.entries[0].length_hex, "0x1a00");
+
+        // 20. Pool Log Space Maps & Paginated Log Entries (`zdb -m` / `zdb -mmmm`)
+        let log_sms = manager
+            .get_log_spacemaps("test-pool".to_string(), None, None)
+            .expect("get_log_spacemaps should succeed");
+        assert!(log_sms.feature_active);
+        assert_eq!(log_sms.log_spacemaps.len(), 1);
+        assert_eq!(log_sms.total_entries, "51");
+        assert_eq!(log_sms.valid_entries, "51");
+        assert_eq!(log_sms.obsolete_entries, "0");
+        assert_eq!(log_sms.log_spacemaps[0].sm_object, "1152");
+        assert_eq!(log_sms.log_spacemaps[0].txg, "201");
+        assert_eq!(log_sms.log_spacemaps[0].sm_length_hex, "0x390");
+        assert_eq!(log_sms.log_spacemaps[0].sm_alloc_hex, "0xffffffffffffdc00");
+
+        let log_entries = manager
+            .get_log_spacemap_entries(
+                "test-pool".to_string(),
+                1152,
+                SpacemapQueryParams {
+                    offset: 0,
+                    limit: 100,
+                    ..Default::default()
+                },
+                None,
+                None,
+            )
+            .expect("log spacemap 1152 entries should load");
+        assert!(log_entries.consistent_with_summary);
+        assert_eq!(log_entries.total_entries, "51");
+        assert_eq!(log_entries.valid_entries.as_deref(), Some("51"));
+        assert_eq!(log_entries.obsolete_entries.as_deref(), Some("0"));
+        assert_eq!(log_entries.net_alloc_bytes, "-9216");
+        assert_eq!(log_entries.entries.len(), 51);
+        assert_eq!(log_entries.entries[0].op, "alloc");
+        assert_eq!(log_entries.entries[0].offset_hex, "0x200ce00");
+        assert_eq!(log_entries.entries[0].length_hex, "0x1000");
+        assert_eq!(log_entries.entries[0].vdev_id.as_deref(), Some("0"));
+        assert_eq!(log_entries.entries[0].metaslab_id.as_deref(), Some("2"));
+        assert_eq!(log_entries.entries[0].is_obsolete, Some(false));
+
+        // Filter log space map entries to metaslab 0 only
+        let log_ms0 = manager
+            .get_log_spacemap_entries(
+                "test-pool".to_string(),
+                1152,
+                SpacemapQueryParams {
+                    offset: 0,
+                    limit: 100,
+                    vdev_filter: Some(0),
+                    ms_filter: Some(0),
+                    only_valid: true,
+                    ..Default::default()
+                },
+                None,
+                None,
+            )
+            .expect("filtered log spacemap entries should load");
+        assert!(!log_ms0.entries.is_empty());
+        assert!(log_ms0
+            .entries
+            .iter()
+            .all(|e| e.metaslab_id.as_deref() == Some("0") && e.is_obsolete == Some(false)));
+
+        // Out-of-range vdev / metaslab return NotFound
+        let bad_vdev = manager.get_vdev_metaslabs("test-pool".to_string(), 99, None, None);
+        assert!(matches!(bad_vdev, Err(ZpoolError::NotFound { .. })));
+        let bad_ms = manager.get_metaslab_spacemap(
+            "test-pool".to_string(),
+            0,
+            999,
+            SpacemapQueryParams::default(),
+            None,
+            None,
+        );
+        assert!(matches!(bad_ms, Err(ZpoolError::NotFound { .. })));
+
+        // 21. Close session
         let closed = manager
             .close_pool("test-pool".to_string())
             .expect("close_pool should succeed");
