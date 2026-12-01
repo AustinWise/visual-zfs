@@ -531,7 +531,7 @@ vz_blkptr_write_json(FILE *fp, const vz_blkptr_t *bp)
         bp->is_gang ? "true" : "false",
         bp->is_encrypted ? "true" : "false",
         bp->is_dedup ? "true" : "false",
-        bp->byteorder ? "LE" : "BE",
+        bp->byteorder ? "little-endian" : "big-endian",
         (unsigned)bp->level,
         (unsigned)bp->type_id);
     vz_json_write_escaped_str(fp, bp->type_name);

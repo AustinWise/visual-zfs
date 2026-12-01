@@ -67,14 +67,14 @@ export function BlkptrCard({
           <span style={{ fontWeight: 600, fontSize: 13 }}>{title}</span>
           <span className="badge badge-info">L{bp.level}</span>
           <span className="badge badge-purple">{bp.type_name}</span>
-          <span className="badge badge-neutral">{bp.compress_name}</span>
-          <span className="badge badge-neutral">{bp.checksum_name}</span>
+          <span className="badge badge-neutral">compression: {bp.compress_name}</span>
+          <span className="badge badge-neutral">checksum: {bp.checksum_name}</span>
           <span className="badge badge-neutral">{bp.byteorder}</span>
-          {bp.is_hole && <span className="badge badge-warning">HOLE</span>}
-          {bp.is_embedded && <span className="badge badge-purple">EMBEDDED</span>}
-          {bp.is_gang && <span className="badge badge-warning">GANG</span>}
-          {bp.is_encrypted && <span className="badge badge-danger">ENCRYPTED</span>}
-          {bp.is_dedup && <span className="badge badge-info">DEDUP</span>}
+          {bp.is_hole && <span className="badge badge-warning">hole</span>}
+          {bp.is_embedded && <span className="badge badge-purple">embedded</span>}
+          {bp.is_gang && <span className="badge badge-warning">gang</span>}
+          {bp.is_encrypted && <span className="badge badge-danger">encrypted</span>}
+          {bp.is_dedup && <span className="badge badge-info">dedup</span>}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           {!bp.is_hole && onInspectBlock && (
