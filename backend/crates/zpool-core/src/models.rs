@@ -430,6 +430,82 @@ pub struct DslDatasetBonus {
     pub bp: BlkptrInfo,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SaTimestamp {
+    pub sec: String,
+    pub nsec: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SaXattrEntry {
+    pub name: String,
+    pub size: usize,
+    pub is_printable: bool,
+    pub string_value: Option<String>,
+    pub hex_value: String,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SaAttrEntry {
+    pub attr_num: u16,
+    pub name: String,
+    pub location: String,
+    pub offset: u32,
+    pub length: u16,
+    pub is_variable: bool,
+    pub byteswap: String,
+    pub value_summary: String,
+    pub raw_hex: String,
+    pub raw_truncated: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaBonus {
+    pub magic: String,
+    pub layout_num: String,
+    pub hdr_size: u32,
+    pub sa_master_obj: String,
+    pub sa_registry_obj: String,
+    pub sa_layouts_obj: String,
+    pub has_spill_sa: bool,
+    pub spill_magic: Option<String>,
+    pub spill_layout_num: Option<String>,
+    pub spill_hdr_size: Option<u32>,
+    pub spill_size: Option<String>,
+    pub path: Option<String>,
+    pub on_delete_queue: bool,
+    pub mode: Option<String>,
+    pub mode_octal: Option<String>,
+    pub mode_string: Option<String>,
+    pub file_type: Option<String>,
+    pub size: Option<String>,
+    pub uid: Option<String>,
+    pub uid_fuid: Option<String>,
+    pub gid: Option<String>,
+    pub gid_fuid: Option<String>,
+    pub parent: Option<String>,
+    pub links: Option<String>,
+    pub gen: Option<String>,
+    pub atime: Option<SaTimestamp>,
+    pub mtime: Option<SaTimestamp>,
+    pub ctime: Option<SaTimestamp>,
+    pub crtime: Option<SaTimestamp>,
+    pub pflags: Option<String>,
+    pub pflags_hex: Option<String>,
+    pub pflag_names: Vec<String>,
+    pub projid: Option<String>,
+    pub xattr: Option<String>,
+    pub rdev: Option<String>,
+    pub rdev_hex: Option<String>,
+    pub dacl_count: Option<String>,
+    pub symlink_target: Option<String>,
+    pub scanstamp_hex: Option<String>,
+    pub sa_xattr_bytes: usize,
+    pub sa_xattrs: Vec<SaXattrEntry>,
+    pub attributes: Vec<SaAttrEntry>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ZapStats {
     pub is_microzap: bool,
@@ -564,6 +640,7 @@ pub struct DnodeDetail {
     pub spill_blkptr: Option<BlkptrInfo>,
     pub dsl_dir_bonus: Option<DslDirBonus>,
     pub dsl_dataset_bonus: Option<DslDatasetBonus>,
+    pub sa_bonus: Option<SaBonus>,
     pub bonus_hex: Option<String>,
     pub payload: ObjectPayload,
 }

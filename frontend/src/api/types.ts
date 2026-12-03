@@ -384,6 +384,78 @@ export interface DslDatasetBonus {
   bp: BlkptrInfo;
 }
 
+export interface SaTimestamp {
+  sec: string;
+  nsec: string;
+}
+
+export interface SaXattrEntry {
+  name: string;
+  size: number;
+  is_printable: boolean;
+  string_value: string | null;
+  hex_value: string;
+  truncated: boolean;
+}
+
+export interface SaAttrEntry {
+  attr_num: number;
+  name: string;
+  location: 'bonus' | 'spill' | string;
+  offset: number;
+  length: number;
+  is_variable: boolean;
+  byteswap: string;
+  value_summary: string;
+  raw_hex: string;
+  raw_truncated: boolean;
+}
+
+export interface SaBonus {
+  magic: string;
+  layout_num: string;
+  hdr_size: number;
+  sa_master_obj: string;
+  sa_registry_obj: string;
+  sa_layouts_obj: string;
+  has_spill_sa: boolean;
+  spill_magic: string | null;
+  spill_layout_num: string | null;
+  spill_hdr_size: number | null;
+  spill_size: string | null;
+  path: string | null;
+  on_delete_queue: boolean;
+  mode: string | null;
+  mode_octal: string | null;
+  mode_string: string | null;
+  file_type: string | null;
+  size: string | null;
+  uid: string | null;
+  uid_fuid: string | null;
+  gid: string | null;
+  gid_fuid: string | null;
+  parent: string | null;
+  links: string | null;
+  gen: string | null;
+  atime: SaTimestamp | null;
+  mtime: SaTimestamp | null;
+  ctime: SaTimestamp | null;
+  crtime: SaTimestamp | null;
+  pflags: string | null;
+  pflags_hex: string | null;
+  pflag_names: string[];
+  projid: string | null;
+  xattr: string | null;
+  rdev: string | null;
+  rdev_hex: string | null;
+  dacl_count: string | null;
+  symlink_target: string | null;
+  scanstamp_hex: string | null;
+  sa_xattr_bytes: number;
+  sa_xattrs: SaXattrEntry[];
+  attributes: SaAttrEntry[];
+}
+
 export interface ZapStats {
   is_microzap: boolean;
   block_size: string;
@@ -517,6 +589,7 @@ export interface DnodeDetail extends DnodeSummary {
   spill_blkptr: BlkptrInfo | null;
   dsl_dir_bonus: DslDirBonus | null;
   dsl_dataset_bonus: DslDatasetBonus | null;
+  sa_bonus: SaBonus | null;
   bonus_hex: string | null;
   payload: ObjectPayload;
 }

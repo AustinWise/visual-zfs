@@ -16,6 +16,7 @@ import { BlockTree } from '../components/BlockTree';
 import { HexViewer } from '../components/HexViewer';
 import { ObjectLink, ObjsetLink } from '../components/ObjectLink';
 import { ObjectPayloadViewer } from '../components/ObjectPayloadViewer';
+import { SaBonusCard } from '../components/SaBonusCard';
 
 export function ObjectViewPage() {
   const { pool, objsetId, objId } = useParams<{
@@ -206,7 +207,9 @@ export function ObjectViewPage() {
             {obj.bonus_type_id !== 0 ? obj.bonus_type_name : 'None'}
           </div>
           <div className="metric-sub">
-            {obj.bonus_size} B · spill={obj.has_spill ? 'yes' : 'no'}
+            {obj.bonus_size} B
+            {obj.sa_bonus ? ` · layout #${obj.sa_bonus.layout_num}` : ''} · spill=
+            {obj.has_spill ? 'yes' : 'no'}
           </div>
         </div>
       </div>
@@ -242,6 +245,11 @@ export function ObjectViewPage() {
           </span>
         )}
       </div>
+
+      {/* Decoded System Attributes Bonus (DMU_OT_SA) */}
+      {obj.sa_bonus && (
+        <SaBonusCard pool={pool} objsetId={os.id} bonus={obj.sa_bonus} />
+      )}
 
       {/* Primary Dnode Typed Payload Viewer */}
       <ObjectPayloadViewer

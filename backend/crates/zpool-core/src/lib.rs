@@ -15,7 +15,8 @@ pub use models::{
     MosSummary, ObjectBlocksResponse, ObjectDetailResponse, ObjectListResponse, ObjectPayload,
     ObjsetSummary, PathResolveResponse, PathStep, PoolDatasetsResponse, PoolFeatureInfo,
     PoolListResponse, PoolLogSpacemapsResponse, PoolSummary, ReadDvaBlockParams,
-    ReadObjectBlockParams, SaAttrLayoutEntry, SaAttrRegEntry, SpaceMapEntry, SpacemapQueryParams,
+    ReadObjectBlockParams, SaAttrEntry, SaAttrLayoutEntry, SaAttrRegEntry, SaBonus, SaTimestamp,
+    SaXattrEntry, SpaceMapEntry, SpacemapQueryParams,
     UberblockInfo, UsedBreakdown, VdevLabelInfo, VdevMetaslabsResponse, VdevNode,
     VdevTreeResponse, ZapEntry, ZapStats, ZplDirEntry,
 };
@@ -673,6 +674,91 @@ mod tests {
             }
             other => panic!("expected RawPreview for obj 2, got {other:?}"),
         }
+
+        // 14b. Decoded DMU_OT_SA bonus buffers (cross-checked against `zdb -dddd`)
+        assert!(master_node.object.sa_bonus.is_none());
+        assert!(mos_root_dir.object.sa_bonus.is_none());
+
+        let root_sa = subfs_root_dir
+            .object
+            .sa_bonus
+            .as_ref()
+            .expect("sub-fs root dir obj 34 should decode DMU_OT_SA bonus");
+        assert_eq!(root_sa.magic, "0x002f505a");
+        assert_eq!(root_sa.layout_num, "2");
+        assert_eq!(root_sa.hdr_size, 8);
+        assert_eq!(root_sa.sa_master_obj, "32");
+        assert_eq!(root_sa.sa_registry_obj, "35");
+        assert_eq!(root_sa.sa_layouts_obj, "36");
+        assert!(!root_sa.has_spill_sa);
+        assert_eq!(root_sa.path.as_deref(), Some("/"));
+        assert!(!root_sa.on_delete_queue);
+        assert_eq!(root_sa.mode_octal.as_deref(), Some("040755"));
+        assert_eq!(root_sa.mode_string.as_deref(), Some("drwxr-xr-x"));
+        assert_eq!(root_sa.file_type.as_deref(), Some("Directory"));
+        assert_eq!(root_sa.size.as_deref(), Some("5"));
+        assert_eq!(root_sa.uid.as_deref(), Some("0"));
+        assert_eq!(root_sa.gid.as_deref(), Some("0"));
+        assert_eq!(root_sa.parent.as_deref(), Some("34"));
+        assert_eq!(root_sa.links.as_deref(), Some("4"));
+        assert_eq!(root_sa.gen.as_deref(), Some("23"));
+        assert_eq!(root_sa.pflags_hex.as_deref(), Some("0x840800000144"));
+        assert!(root_sa.pflag_names.contains(&"ZFS_ACL_TRIVIAL".to_string()));
+        assert!(root_sa.pflag_names.contains(&"ZFS_PROJID".to_string()));
+        assert!(root_sa.pflag_names.contains(&"ZFS_NO_EXECS_DENIED".to_string()));
+        assert_eq!(root_sa.projid.as_deref(), Some("0"));
+        assert!(root_sa.atime.is_some());
+        assert!(root_sa.mtime.is_some());
+        assert!(root_sa.ctime.is_some());
+        assert!(root_sa.crtime.is_some());
+        assert_eq!(root_sa.attributes.len(), 15);
+        assert!(root_sa.attributes.iter().all(|a| a.location == "bonus"));
+        let mode_slot = root_sa
+            .attributes
+            .iter()
+            .find(|a| a.name == "ZPL_MODE")
+            .expect("ZPL_MODE attribute should be present in layout");
+        assert_eq!(mode_slot.attr_num, 5);
+        assert_eq!(mode_slot.offset, 8);
+        assert_eq!(mode_slot.length, 8);
+        assert!(!mode_slot.is_variable);
+
+        let file_sa = plain_file
+            .object
+            .sa_bonus
+            .as_ref()
+            .expect("sub-fs plain file obj 2 should decode DMU_OT_SA bonus");
+        assert_eq!(file_sa.path.as_deref(), Some("/sub.txt"));
+        assert_eq!(file_sa.mode_octal.as_deref(), Some("0100644"));
+        assert_eq!(file_sa.mode_string.as_deref(), Some("-rw-r--r--"));
+        assert_eq!(file_sa.file_type.as_deref(), Some("Regular File"));
+        assert_eq!(file_sa.size.as_deref(), Some("33"));
+        assert_eq!(file_sa.parent.as_deref(), Some("34"));
+        assert_eq!(file_sa.links.as_deref(), Some("1"));
+        assert_eq!(file_sa.gen.as_deref(), Some("43"));
+        assert_eq!(file_sa.pflags_hex.as_deref(), Some("0x840800000004"));
+        assert_eq!(file_sa.projid.as_deref(), Some("0"));
+
+        let fat_sa = fat_dir
+            .object
+            .sa_bonus
+            .as_ref()
+            .expect("sub-fs fat-zap-dir obj 385 should decode DMU_OT_SA bonus");
+        assert_eq!(fat_sa.path.as_deref(), Some("/fat-zap-dir"));
+        assert_eq!(fat_sa.parent.as_deref(), Some("34"));
+        assert_eq!(fat_sa.links.as_deref(), Some("2"));
+        assert_eq!(fat_sa.gen.as_deref(), Some("51"));
+        assert_eq!(fat_sa.size.as_deref(), Some("3"));
+
+        let nested_sa = resolved_nested
+            .object
+            .sa_bonus
+            .as_ref()
+            .expect("resolved nested file obj 3 should decode DMU_OT_SA bonus");
+        assert_eq!(nested_sa.path.as_deref(), Some("/test-dir/1.txt"));
+        assert_eq!(nested_sa.parent.as_deref(), Some("128"));
+        assert_eq!(nested_sa.size.as_deref(), Some("2"));
+        assert_eq!(nested_sa.gen.as_deref(), Some("46"));
 
         // Special object -1 ZAP payload
         match &userused.object.payload {

@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include <sys/zfs_context.h>
 #include <sys/spa.h>
@@ -26,6 +27,8 @@
 #include <sys/bpobj.h>
 #include <sys/dsl_crypt.h>
 #include <sys/zfs_znode.h>
+#include <sys/zfs_fuid.h>
+#include <sys/zfs_sa.h>
 #include <sys/zio_checksum.h>
 #include <sys/zio_compress.h>
 
@@ -520,6 +523,773 @@ vz_is_printable_cstr(const uint8_t *buf, size_t len)
             return (B_FALSE);
     }
     return (B_TRUE);
+}
+
+static const char *
+vz_sa_bswap_name(sa_bswap_type_t bswap)
+{
+    switch (bswap) {
+    case SA_UINT64_ARRAY: return ("UINT64_ARRAY");
+    case SA_UINT32_ARRAY: return ("UINT32_ARRAY");
+    case SA_UINT16_ARRAY: return ("UINT16_ARRAY");
+    case SA_UINT8_ARRAY:  return ("UINT8_ARRAY");
+    case SA_ACL:          return ("ACL");
+    default:              return ("UNKNOWN");
+    }
+}
+
+static const char *
+vz_mode_file_type(uint64_t mode)
+{
+    switch (mode & S_IFMT) {
+    case S_IFREG:  return ("Regular File");
+    case S_IFDIR:  return ("Directory");
+    case S_IFLNK:  return ("Symbolic Link");
+    case S_IFIFO:  return ("FIFO");
+    case S_IFCHR:  return ("Character Device");
+    case S_IFBLK:  return ("Block Device");
+    case S_IFSOCK: return ("Socket");
+    default:       return ("Unknown");
+    }
+}
+
+static void
+vz_format_posix_mode(uint64_t mode, char *out, size_t out_len)
+{
+    char buf[11];
+    switch (mode & S_IFMT) {
+    case S_IFDIR:  buf[0] = 'd'; break;
+    case S_IFLNK:  buf[0] = 'l'; break;
+    case S_IFCHR:  buf[0] = 'c'; break;
+    case S_IFBLK:  buf[0] = 'b'; break;
+    case S_IFIFO:  buf[0] = 'p'; break;
+    case S_IFSOCK: buf[0] = 's'; break;
+    case S_IFREG:  buf[0] = '-'; break;
+    default:       buf[0] = '?'; break;
+    }
+    buf[1] = (mode & 0400) ? 'r' : '-';
+    buf[2] = (mode & 0200) ? 'w' : '-';
+    if (mode & S_ISUID)
+        buf[3] = (mode & 0100) ? 's' : 'S';
+    else
+        buf[3] = (mode & 0100) ? 'x' : '-';
+
+    buf[4] = (mode & 0040) ? 'r' : '-';
+    buf[5] = (mode & 0020) ? 'w' : '-';
+    if (mode & S_ISGID)
+        buf[6] = (mode & 0010) ? 's' : 'S';
+    else
+        buf[6] = (mode & 0010) ? 'x' : '-';
+
+    buf[7] = (mode & 0004) ? 'r' : '-';
+    buf[8] = (mode & 0002) ? 'w' : '-';
+    if (mode & S_ISVTX)
+        buf[9] = (mode & 0001) ? 't' : 'T';
+    else
+        buf[9] = (mode & 0001) ? 'x' : '-';
+    buf[10] = '\0';
+
+    (void) snprintf(out, out_len, "%s", buf);
+}
+
+static void
+vz_write_zpl_pflag_names_json(FILE *fp, uint64_t pflags)
+{
+    static const struct {
+        uint64_t bit;
+        const char *name;
+    } flags[] = {
+        { ZFS_XATTR,           "ZFS_XATTR" },
+        { ZFS_INHERIT_ACE,     "ZFS_INHERIT_ACE" },
+        { ZFS_ACL_TRIVIAL,     "ZFS_ACL_TRIVIAL" },
+        { ZFS_ACL_OBJ_ACE,     "ZFS_ACL_OBJ_ACE" },
+        { ZFS_ACL_PROTECTED,   "ZFS_ACL_PROTECTED" },
+        { ZFS_ACL_DEFAULTED,   "ZFS_ACL_DEFAULTED" },
+        { ZFS_ACL_AUTO_INHERIT,"ZFS_ACL_AUTO_INHERIT" },
+        { ZFS_BONUS_SCANSTAMP, "ZFS_BONUS_SCANSTAMP" },
+        { ZFS_NO_EXECS_DENIED, "ZFS_NO_EXECS_DENIED" },
+        { ZFS_READONLY,        "ZFS_READONLY" },
+        { ZFS_HIDDEN,          "ZFS_HIDDEN" },
+        { ZFS_SYSTEM,          "ZFS_SYSTEM" },
+        { ZFS_ARCHIVE,         "ZFS_ARCHIVE" },
+        { ZFS_IMMUTABLE,       "ZFS_IMMUTABLE" },
+        { ZFS_NOUNLINK,        "ZFS_NOUNLINK" },
+        { ZFS_APPENDONLY,      "ZFS_APPENDONLY" },
+        { ZFS_NODUMP,          "ZFS_NODUMP" },
+        { ZFS_OPAQUE,          "ZFS_OPAQUE" },
+        { ZFS_AV_QUARANTINED,  "ZFS_AV_QUARANTINED" },
+        { ZFS_AV_MODIFIED,     "ZFS_AV_MODIFIED" },
+        { ZFS_REPARSE,         "ZFS_REPARSE" },
+        { ZFS_OFFLINE,         "ZFS_OFFLINE" },
+        { ZFS_SPARSE,          "ZFS_SPARSE" },
+        { ZFS_PROJINHERIT,     "ZFS_PROJINHERIT" },
+        { ZFS_PROJID,          "ZFS_PROJID" },
+    };
+
+    fputc('[', fp);
+    boolean_t first = B_TRUE;
+    for (size_t i = 0; i < sizeof (flags) / sizeof (flags[0]); i++) {
+        if ((pflags & flags[i].bit) != 0) {
+            if (!first)
+                fputc(',', fp);
+            first = B_FALSE;
+            vz_json_write_escaped_str(fp, flags[i].name);
+        }
+    }
+    fputc(']', fp);
+}
+
+static void
+vz_write_sa_timestamp_json(FILE *fp, boolean_t present, const uint64_t ts[2])
+{
+    if (!present) {
+        fputs("null", fp);
+        return;
+    }
+    fprintf(fp, "{\"sec\":\"%" PRIu64 "\",\"nsec\":\"%" PRIu64 "\"}",
+        ts[0], ts[1]);
+}
+
+static int
+vz_ensure_sa_setup(objset_t *os, sa_attr_type_t **out_table)
+{
+    *out_table = NULL;
+    if (dmu_objset_type(os) != DMU_OST_ZFS || os->os_encrypted)
+        return (ENOTSUP);
+
+    if (os->os_sa != NULL) {
+        return (sa_setup(os, 0, zfs_attr_table, ZPL_END, out_table));
+    }
+
+    uint64_t version = 0;
+    uint64_t sa_attrs = 0;
+    (void) zap_lookup(os, MASTER_NODE_OBJ, ZPL_VERSION_STR, 8, 1, &version);
+    if (version >= ZPL_VERSION_SA) {
+        int err = zap_lookup(os, MASTER_NODE_OBJ, ZFS_SA_ATTRS, 8, 1, &sa_attrs);
+        if (err != 0 && err != ENOENT)
+            return (err);
+    }
+
+    return (sa_setup(os, sa_attrs, zfs_attr_table, ZPL_END, out_table));
+}
+
+static void
+vz_format_sa_attr_summary(const char *attr_name, sa_bswap_type_t bswap,
+    const uint8_t *data, uint16_t len, char *out, size_t out_len)
+{
+    if (len == 0 || data == NULL) {
+        (void) snprintf(out, out_len, "(empty)");
+        return;
+    }
+
+    if (attr_name != NULL && strcmp(attr_name, "ZPL_MODE") == 0 && len == 8) {
+        uint64_t mode = 0;
+        memcpy(&mode, data, sizeof (mode));
+        char perm[16];
+        vz_format_posix_mode(mode, perm, sizeof (perm));
+        (void) snprintf(out, out_len, "%s (0%llo)", perm, (unsigned long long)mode);
+        return;
+    }
+
+    if (attr_name != NULL && strcmp(attr_name, "ZPL_FLAGS") == 0 && len == 8) {
+        uint64_t pflags = 0;
+        memcpy(&pflags, data, sizeof (pflags));
+        (void) snprintf(out, out_len, "0x%" PRIx64, pflags);
+        return;
+    }
+
+    if (attr_name != NULL && strcmp(attr_name, "ZPL_RDEV") == 0 && len == 8) {
+        uint64_t rdev = 0;
+        memcpy(&rdev, data, sizeof (rdev));
+        (void) snprintf(out, out_len, "0x%016" PRIx64, rdev);
+        return;
+    }
+
+    if (attr_name != NULL &&
+        (strcmp(attr_name, "ZPL_ATIME") == 0 ||
+         strcmp(attr_name, "ZPL_MTIME") == 0 ||
+         strcmp(attr_name, "ZPL_CTIME") == 0 ||
+         strcmp(attr_name, "ZPL_CRTIME") == 0) &&
+        len == 16) {
+        uint64_t ts[2];
+        memcpy(ts, data, sizeof (ts));
+        (void) snprintf(out, out_len, "%" PRIu64 ".%09" PRIu64 " s", ts[0], ts[1]);
+        return;
+    }
+
+    if (attr_name != NULL && strcmp(attr_name, "ZPL_SYMLINK") == 0) {
+        size_t copy_len = len < out_len - 1 ? len : out_len - 1;
+        if (vz_is_printable_cstr(data, len)) {
+            memcpy(out, data, copy_len);
+            out[copy_len] = '\0';
+            return;
+        }
+    }
+
+    if (attr_name != NULL && strcmp(attr_name, "ZPL_DXATTR") == 0) {
+        (void) snprintf(out, out_len, "packed nvlist (%u B)", (unsigned)len);
+        return;
+    }
+
+    if (bswap == SA_UINT64_ARRAY && (len % 8) == 0) {
+        size_t count = len / 8;
+        if (count == 1) {
+            uint64_t v = 0;
+            memcpy(&v, data, sizeof (v));
+            (void) snprintf(out, out_len, "%" PRIu64, v);
+            return;
+        }
+        size_t pos = 0;
+        pos += (size_t)snprintf(out + pos, out_len - pos, "[");
+        size_t show = count > 6 ? 6 : count;
+        for (size_t i = 0; i < show && pos + 2 < out_len; i++) {
+            uint64_t v = 0;
+            memcpy(&v, data + i * 8, sizeof (v));
+            pos += (size_t)snprintf(out + pos, out_len - pos,
+                "%s%" PRIu64, i > 0 ? ", " : "", v);
+        }
+        if (count > show && pos + 4 < out_len)
+            pos += (size_t)snprintf(out + pos, out_len - pos, ", ...");
+        if (pos + 2 <= out_len)
+            (void) snprintf(out + pos, out_len - pos, "]");
+        return;
+    }
+
+    if (bswap == SA_UINT32_ARRAY && (len % 4) == 0) {
+        size_t count = len / 4;
+        if (count == 1) {
+            uint32_t v = 0;
+            memcpy(&v, data, sizeof (v));
+            (void) snprintf(out, out_len, "%" PRIu32, v);
+            return;
+        }
+        size_t pos = 0;
+        pos += (size_t)snprintf(out + pos, out_len - pos, "[");
+        size_t show = count > 8 ? 8 : count;
+        for (size_t i = 0; i < show && pos + 2 < out_len; i++) {
+            uint32_t v = 0;
+            memcpy(&v, data + i * 4, sizeof (v));
+            pos += (size_t)snprintf(out + pos, out_len - pos,
+                "%s%" PRIu32, i > 0 ? ", " : "", v);
+        }
+        if (count > show && pos + 4 < out_len)
+            pos += (size_t)snprintf(out + pos, out_len - pos, ", ...");
+        if (pos + 2 <= out_len)
+            (void) snprintf(out + pos, out_len - pos, "]");
+        return;
+    }
+
+    if (bswap == SA_UINT16_ARRAY && (len % 2) == 0) {
+        size_t count = len / 2;
+        if (count == 1) {
+            uint16_t v = 0;
+            memcpy(&v, data, sizeof (v));
+            (void) snprintf(out, out_len, "%u", (unsigned)v);
+            return;
+        }
+        size_t pos = 0;
+        pos += (size_t)snprintf(out + pos, out_len - pos, "[");
+        size_t show = count > 8 ? 8 : count;
+        for (size_t i = 0; i < show && pos + 2 < out_len; i++) {
+            uint16_t v = 0;
+            memcpy(&v, data + i * 2, sizeof (v));
+            pos += (size_t)snprintf(out + pos, out_len - pos,
+                "%s%u", i > 0 ? ", " : "", (unsigned)v);
+        }
+        if (count > show && pos + 4 < out_len)
+            pos += (size_t)snprintf(out + pos, out_len - pos, ", ...");
+        if (pos + 2 <= out_len)
+            (void) snprintf(out + pos, out_len - pos, "]");
+        return;
+    }
+
+    if (bswap == SA_ACL) {
+        (void) snprintf(out, out_len, "%u B (ZFS ACEs)", (unsigned)len);
+        return;
+    }
+
+    if (len <= 128 && vz_is_printable_cstr(data, len)) {
+        size_t trim = len;
+        while (trim > 0 && data[trim - 1] == '\0')
+            trim--;
+        if (trim > 0) {
+            size_t copy_len = trim < out_len - 1 ? trim : out_len - 1;
+            memcpy(out, data, copy_len);
+            out[copy_len] = '\0';
+            return;
+        }
+    }
+
+    (void) snprintf(out, out_len, "%u bytes", (unsigned)len);
+}
+
+static void
+vz_write_sa_layout_attrs_json(FILE *fp, sa_os_t *sa, sa_idx_tab_t *idx_tab,
+    const sa_hdr_phys_t *hdr, size_t buf_size, const char *location,
+    boolean_t *first_entry)
+{
+    if (sa == NULL || idx_tab == NULL || idx_tab->sa_layout == NULL || hdr == NULL)
+        return;
+
+    sa_lot_t *lot = idx_tab->sa_layout;
+    for (uint32_t i = 0; i < lot->lot_attr_count; i++) {
+        sa_attr_type_t attr = lot->lot_attrs[i];
+        if ((int)attr >= sa->sa_num_attrs)
+            continue;
+
+        uint32_t toc = idx_tab->sa_idx_tab[attr];
+        if (!TOC_ATTR_PRESENT(toc))
+            continue;
+
+        uint32_t offset = TOC_OFF(toc);
+        uint16_t reg_len = SA_REGISTERED_LEN(sa, attr);
+        boolean_t is_var = (reg_len == 0) ? B_TRUE : B_FALSE;
+        uint16_t attr_len = SA_ATTR_LEN(sa, idx_tab, attr, hdr);
+        sa_bswap_type_t bswap = sa->sa_attr_table[attr].sa_byteswap;
+        const char *name = sa->sa_attr_table[attr].sa_name;
+        char fallback_name[32];
+        if (name == NULL) {
+            (void) snprintf(fallback_name, sizeof (fallback_name),
+                "ATTR_%u", (unsigned)attr);
+            name = fallback_name;
+        }
+
+        const uint8_t *data = NULL;
+        uint16_t safe_len = 0;
+        if ((size_t)offset <= buf_size) {
+            size_t avail = buf_size - (size_t)offset;
+            safe_len = (uint16_t)(attr_len <= avail ? attr_len : avail);
+            data = (const uint8_t *)hdr + offset;
+        }
+
+        char summary[256];
+        vz_format_sa_attr_summary(name, bswap, data, safe_len,
+            summary, sizeof (summary));
+
+        size_t hex_len = safe_len > 256 ? 256 : safe_len;
+        boolean_t raw_truncated = (safe_len > hex_len) ? B_TRUE : B_FALSE;
+
+        if (!(*first_entry))
+            fputc(',', fp);
+        *first_entry = B_FALSE;
+
+        fprintf(fp, "{\"attr_num\":%u,\"name\":", (unsigned)attr);
+        vz_json_write_escaped_str(fp, name);
+        fputs(",\"location\":", fp);
+        vz_json_write_escaped_str(fp, location);
+        fprintf(fp,
+            ",\"offset\":%u,\"length\":%u,\"is_variable\":%s,\"byteswap\":",
+            offset,
+            (unsigned)attr_len,
+            is_var ? "true" : "false");
+        vz_json_write_escaped_str(fp, vz_sa_bswap_name(bswap));
+        fputs(",\"value_summary\":", fp);
+        vz_json_write_escaped_str(fp, summary);
+        fputs(",\"raw_hex\":", fp);
+        vz_json_write_hex_str(fp, data, hex_len);
+        fprintf(fp, ",\"raw_truncated\":%s}", raw_truncated ? "true" : "false");
+    }
+}
+
+static void
+vz_write_sa_bonus_json(FILE *fp, objset_t *os, uint64_t obj_id,
+    const void *bonus, size_t bsize)
+{
+    if (os == NULL || bonus == NULL || bsize < sizeof (sa_hdr_phys_t)) {
+        fputs("null", fp);
+        return;
+    }
+
+    sa_attr_type_t *sa_table = NULL;
+    if (vz_ensure_sa_setup(os, &sa_table) != 0 || os->os_sa == NULL ||
+        sa_table == NULL) {
+        fputs("null", fp);
+        return;
+    }
+
+    /* Validate header magic & layout before sa_handle_get() to avoid ZFS_DEBUG asserts. */
+    const sa_hdr_phys_t *raw_hdr = (const sa_hdr_phys_t *)bonus;
+    uint32_t check_magic = raw_hdr->sa_magic;
+    uint16_t check_layout_info = raw_hdr->sa_layout_info;
+    if (check_magic != SA_MAGIC && check_magic != 0) {
+        if (BSWAP_32(check_magic) != SA_MAGIC) {
+            fputs("null", fp);
+            return;
+        }
+        check_magic = BSWAP_32(check_magic);
+        check_layout_info = BSWAP_16(check_layout_info);
+    }
+
+    sa_hdr_phys_t tmp_hdr;
+    memset(&tmp_hdr, 0, sizeof (tmp_hdr));
+    tmp_hdr.sa_magic = check_magic;
+    tmp_hdr.sa_layout_info = check_layout_info;
+    sa_hdr_phys_t *tmp_hdrp = &tmp_hdr;
+    uint64_t check_layout_num = SA_LAYOUT_NUM(tmp_hdrp, DMU_OT_SA);
+
+    sa_os_t *sa = os->os_sa;
+    sa_lot_t search;
+    memset(&search, 0, sizeof (search));
+    search.lot_num = check_layout_num;
+
+    mutex_enter(&sa->sa_lock);
+    sa_lot_t *tb = avl_find(&sa->sa_layout_num_tree, &search, NULL);
+    boolean_t layout_ok = (tb != NULL &&
+        (SA_HDR_SIZE_MATCH_LAYOUT(tmp_hdrp, tb) || check_layout_info == 0));
+    mutex_exit(&sa->sa_lock);
+
+    if (!layout_ok) {
+        fputs("null", fp);
+        return;
+    }
+
+    sa_handle_t *hdl = NULL;
+    if (sa_handle_get(os, obj_id, NULL, SA_HDL_PRIVATE, &hdl) != 0 ||
+        hdl == NULL) {
+        fputs("null", fp);
+        return;
+    }
+
+    uint64_t uid = 0, gid = 0, mode = 0, fsize = 0, parent = 0, links = 0;
+    uint64_t gen = 0, pflags = 0, projid = 0, xattr = 0, rdev = 0, dacl_count = 0;
+    uint64_t atime[2] = {0, 0}, mtime[2] = {0, 0}, ctime_ts[2] = {0, 0}, crtime[2] = {0, 0};
+
+    boolean_t has_uid = (sa_lookup(hdl, sa_table[ZPL_UID], &uid, sizeof (uid)) == 0);
+    boolean_t has_gid = (sa_lookup(hdl, sa_table[ZPL_GID], &gid, sizeof (gid)) == 0);
+    boolean_t has_mode = (sa_lookup(hdl, sa_table[ZPL_MODE], &mode, sizeof (mode)) == 0);
+    boolean_t has_size = (sa_lookup(hdl, sa_table[ZPL_SIZE], &fsize, sizeof (fsize)) == 0);
+    boolean_t has_parent = (sa_lookup(hdl, sa_table[ZPL_PARENT], &parent, sizeof (parent)) == 0);
+    boolean_t has_links = (sa_lookup(hdl, sa_table[ZPL_LINKS], &links, sizeof (links)) == 0);
+    boolean_t has_gen = (sa_lookup(hdl, sa_table[ZPL_GEN], &gen, sizeof (gen)) == 0);
+    boolean_t has_pflags = (sa_lookup(hdl, sa_table[ZPL_FLAGS], &pflags, sizeof (pflags)) == 0);
+    boolean_t has_atime = (sa_lookup(hdl, sa_table[ZPL_ATIME], atime, sizeof (atime)) == 0);
+    boolean_t has_mtime = (sa_lookup(hdl, sa_table[ZPL_MTIME], mtime, sizeof (mtime)) == 0);
+    boolean_t has_ctime = (sa_lookup(hdl, sa_table[ZPL_CTIME], ctime_ts, sizeof (ctime_ts)) == 0);
+    boolean_t has_crtime = (sa_lookup(hdl, sa_table[ZPL_CRTIME], crtime, sizeof (crtime)) == 0);
+    boolean_t has_projid = (sa_lookup(hdl, sa_table[ZPL_PROJID], &projid, sizeof (projid)) == 0);
+    boolean_t has_xattr = (sa_lookup(hdl, sa_table[ZPL_XATTR], &xattr, sizeof (xattr)) == 0);
+    boolean_t has_rdev = (sa_lookup(hdl, sa_table[ZPL_RDEV], &rdev, sizeof (rdev)) == 0);
+    boolean_t has_dacl_count = (sa_lookup(hdl, sa_table[ZPL_DACL_COUNT], &dacl_count, sizeof (dacl_count)) == 0);
+
+    /* Symlink target */
+    char *symlink_target = NULL;
+    int symlink_len = 0;
+    if (sa_size(hdl, sa_table[ZPL_SYMLINK], &symlink_len) == 0 &&
+        symlink_len > 0 && symlink_len < MAXPATHLEN * 2) {
+        symlink_target = malloc((size_t)symlink_len + 1);
+        if (symlink_target != NULL) {
+            if (sa_lookup(hdl, sa_table[ZPL_SYMLINK], symlink_target,
+                (uint32_t)symlink_len) == 0) {
+                symlink_target[symlink_len] = '\0';
+            } else {
+                free(symlink_target);
+                symlink_target = NULL;
+            }
+        }
+    }
+
+    /* Scanstamp */
+    uint8_t scanstamp[32];
+    int scanstamp_len = 0;
+    boolean_t has_scanstamp = B_FALSE;
+    if (sa_size(hdl, sa_table[ZPL_SCANSTAMP], &scanstamp_len) == 0 &&
+        scanstamp_len > 0 && scanstamp_len <= (int)sizeof (scanstamp)) {
+        if (sa_lookup(hdl, sa_table[ZPL_SCANSTAMP], scanstamp,
+            (uint32_t)scanstamp_len) == 0) {
+            has_scanstamp = B_TRUE;
+        }
+    }
+
+    /* Inline SA xattrs (ZPL_DXATTR packed nvlist) */
+    nvlist_t *sa_xattr_nvl = NULL;
+    int sa_xattr_size = 0;
+    if (sa_size(hdl, sa_table[ZPL_DXATTR], &sa_xattr_size) == 0 &&
+        sa_xattr_size > 0 && sa_xattr_size <= (1 << 20)) {
+        char *packed = malloc((size_t)sa_xattr_size);
+        if (packed != NULL) {
+            if (sa_lookup(hdl, sa_table[ZPL_DXATTR], packed,
+                (uint32_t)sa_xattr_size) == 0) {
+                (void) nvlist_unpack(packed, (size_t)sa_xattr_size,
+                    &sa_xattr_nvl, 0);
+            }
+            free(packed);
+        }
+    }
+
+    /* Resolve FUID domain strings if uid/gid carry a non-zero FUID index */
+    char uid_fuid_buf[256];
+    char gid_fuid_buf[256];
+    boolean_t has_uid_fuid = B_FALSE;
+    boolean_t has_gid_fuid = B_FALSE;
+    if ((has_uid && FUID_INDEX(uid) != 0) || (has_gid && FUID_INDEX(gid) != 0)) {
+        uint64_t fuid_obj = 0;
+        if (zap_lookup(os, MASTER_NODE_OBJ, ZFS_FUID_TABLES, 8, 1,
+            &fuid_obj) == 0 && fuid_obj != 0) {
+            avl_tree_t idx_tree, domain_tree;
+            zfs_fuid_avl_tree_create(&idx_tree, &domain_tree);
+            (void) zfs_fuid_table_load(os, fuid_obj, &idx_tree, &domain_tree);
+            if (has_uid && FUID_INDEX(uid) != 0) {
+                const char *dom = zfs_fuid_idx_domain(&idx_tree,
+                    (uint32_t)FUID_INDEX(uid));
+                (void) snprintf(uid_fuid_buf, sizeof (uid_fuid_buf), "%s-%u",
+                    dom != NULL ? dom : "unknown", (unsigned)FUID_RID(uid));
+                has_uid_fuid = B_TRUE;
+            }
+            if (has_gid && FUID_INDEX(gid) != 0) {
+                const char *dom = zfs_fuid_idx_domain(&idx_tree,
+                    (uint32_t)FUID_INDEX(gid));
+                (void) snprintf(gid_fuid_buf, sizeof (gid_fuid_buf), "%s-%u",
+                    dom != NULL ? dom : "unknown", (unsigned)FUID_RID(gid));
+                has_gid_fuid = B_TRUE;
+            }
+            zfs_fuid_table_destroy(&idx_tree, &domain_tree);
+        }
+    }
+
+    /* Best-effort POSIX path resolution (mirrors zdb -ddddd dump_znode) */
+    char path_buf[MAXPATHLEN * 2];
+    path_buf[0] = '\0';
+    boolean_t has_path = B_FALSE;
+    boolean_t on_delete_queue = B_FALSE;
+    uint64_t deleteq_obj = 0;
+    if (zap_lookup(os, MASTER_NODE_OBJ, ZFS_UNLINKED_SET, 8, 1,
+        &deleteq_obj) == 0) {
+        int perr = zfs_obj_to_path(os, obj_id, path_buf, sizeof (path_buf));
+        if (perr == 0) {
+            has_path = B_TRUE;
+        } else if (perr == ESTALE) {
+            on_delete_queue = B_TRUE;
+        }
+    }
+
+    /* Ensure any existing SA spill block is brought online for layout inspection */
+    if (hdl->sa_spill == NULL) {
+        int pad_sz = 0;
+        (void) sa_size(hdl, sa_table[ZPL_PAD], &pad_sz);
+    }
+
+    /* Header & spill metadata */
+    const sa_hdr_phys_t *bhdr = SA_GET_HDR(hdl, SA_BONUS);
+    uint32_t bmagic = bhdr != NULL ? bhdr->sa_magic : 0;
+    uint64_t blayout = bhdr != NULL ? SA_LAYOUT_NUM(bhdr, DMU_OT_SA) : 0;
+    uint32_t bhdr_size = bhdr != NULL ? (uint32_t)SA_HDR_SIZE(bhdr) : 0;
+
+    boolean_t has_spill_sa = (hdl->sa_spill != NULL && hdl->sa_spill_tab != NULL);
+    uint32_t smagic = 0;
+    uint64_t slayout = 0;
+    uint32_t shdr_size = 0;
+    uint64_t spill_size = 0;
+    if (has_spill_sa) {
+        const sa_hdr_phys_t *shdr = SA_GET_HDR(hdl, SA_SPILL);
+        if (shdr != NULL) {
+            smagic = shdr->sa_magic;
+            slayout = SA_LAYOUT_NUM(shdr, DMU_OT_SA);
+            shdr_size = (uint32_t)SA_HDR_SIZE(shdr);
+            spill_size = hdl->sa_spill->db_size;
+        } else {
+            has_spill_sa = B_FALSE;
+        }
+    }
+
+    fprintf(fp,
+        "{"
+            "\"magic\":\"0x%08" PRIx32 "\","
+            "\"layout_num\":\"%" PRIu64 "\","
+            "\"hdr_size\":%u,"
+            "\"sa_master_obj\":\"%" PRIu64 "\","
+            "\"sa_registry_obj\":\"%" PRIu64 "\","
+            "\"sa_layouts_obj\":\"%" PRIu64 "\","
+            "\"has_spill_sa\":%s,",
+        bmagic,
+        blayout,
+        bhdr_size,
+        sa->sa_master_obj,
+        sa->sa_reg_attr_obj,
+        sa->sa_layout_attr_obj,
+        has_spill_sa ? "true" : "false");
+
+    if (has_spill_sa) {
+        fprintf(fp,
+            "\"spill_magic\":\"0x%08" PRIx32 "\","
+            "\"spill_layout_num\":\"%" PRIu64 "\","
+            "\"spill_hdr_size\":%u,"
+            "\"spill_size\":\"%" PRIu64 "\",",
+            smagic, slayout, shdr_size, spill_size);
+    } else {
+        fputs("\"spill_magic\":null,\"spill_layout_num\":null,"
+            "\"spill_hdr_size\":null,\"spill_size\":null,", fp);
+    }
+
+    fputs("\"path\":", fp);
+    if (has_path)
+        vz_json_write_escaped_str(fp, path_buf);
+    else
+        fputs("null", fp);
+    fprintf(fp, ",\"on_delete_queue\":%s", on_delete_queue ? "true" : "false");
+
+    if (has_mode) {
+        char perm[16];
+        vz_format_posix_mode(mode, perm, sizeof (perm));
+        fprintf(fp, ",\"mode\":\"%" PRIu64 "\",\"mode_octal\":\"0%llo\",\"mode_string\":",
+            mode, (unsigned long long)mode);
+        vz_json_write_escaped_str(fp, perm);
+        fputs(",\"file_type\":", fp);
+        vz_json_write_escaped_str(fp, vz_mode_file_type(mode));
+    } else {
+        fputs(",\"mode\":null,\"mode_octal\":null,\"mode_string\":null,\"file_type\":null", fp);
+    }
+
+    if (has_size)
+        fprintf(fp, ",\"size\":\"%" PRIu64 "\"", fsize);
+    else
+        fputs(",\"size\":null", fp);
+
+    if (has_uid)
+        fprintf(fp, ",\"uid\":\"%" PRIu64 "\"", uid);
+    else
+        fputs(",\"uid\":null", fp);
+
+    fputs(",\"uid_fuid\":", fp);
+    if (has_uid_fuid)
+        vz_json_write_escaped_str(fp, uid_fuid_buf);
+    else
+        fputs("null", fp);
+
+    if (has_gid)
+        fprintf(fp, ",\"gid\":\"%" PRIu64 "\"", gid);
+    else
+        fputs(",\"gid\":null", fp);
+
+    fputs(",\"gid_fuid\":", fp);
+    if (has_gid_fuid)
+        vz_json_write_escaped_str(fp, gid_fuid_buf);
+    else
+        fputs("null", fp);
+
+    if (has_parent)
+        fprintf(fp, ",\"parent\":\"%" PRIu64 "\"", parent);
+    else
+        fputs(",\"parent\":null", fp);
+
+    if (has_links)
+        fprintf(fp, ",\"links\":\"%" PRIu64 "\"", links);
+    else
+        fputs(",\"links\":null", fp);
+
+    if (has_gen)
+        fprintf(fp, ",\"gen\":\"%" PRIu64 "\"", gen);
+    else
+        fputs(",\"gen\":null", fp);
+
+    fputs(",\"atime\":", fp);
+    vz_write_sa_timestamp_json(fp, has_atime, atime);
+    fputs(",\"mtime\":", fp);
+    vz_write_sa_timestamp_json(fp, has_mtime, mtime);
+    fputs(",\"ctime\":", fp);
+    vz_write_sa_timestamp_json(fp, has_ctime, ctime_ts);
+    fputs(",\"crtime\":", fp);
+    vz_write_sa_timestamp_json(fp, has_crtime, crtime);
+
+    if (has_pflags) {
+        fprintf(fp, ",\"pflags\":\"%" PRIu64 "\",\"pflags_hex\":\"0x%" PRIx64 "\",\"pflag_names\":",
+            pflags, pflags);
+        vz_write_zpl_pflag_names_json(fp, pflags);
+    } else {
+        fputs(",\"pflags\":null,\"pflags_hex\":null,\"pflag_names\":[]", fp);
+    }
+
+    if (has_projid)
+        fprintf(fp, ",\"projid\":\"%" PRIu64 "\"", projid);
+    else
+        fputs(",\"projid\":null", fp);
+
+    if (has_xattr)
+        fprintf(fp, ",\"xattr\":\"%" PRIu64 "\"", xattr);
+    else
+        fputs(",\"xattr\":null", fp);
+
+    if (has_rdev)
+        fprintf(fp, ",\"rdev\":\"%" PRIu64 "\",\"rdev_hex\":\"0x%016" PRIx64 "\"",
+            rdev, rdev);
+    else
+        fputs(",\"rdev\":null,\"rdev_hex\":null", fp);
+
+    if (has_dacl_count)
+        fprintf(fp, ",\"dacl_count\":\"%" PRIu64 "\"", dacl_count);
+    else
+        fputs(",\"dacl_count\":null", fp);
+
+    fputs(",\"symlink_target\":", fp);
+    if (symlink_target != NULL)
+        vz_json_write_escaped_str(fp, symlink_target);
+    else
+        fputs("null", fp);
+
+    fputs(",\"scanstamp_hex\":", fp);
+    if (has_scanstamp)
+        vz_json_write_hex_str(fp, scanstamp, (size_t)scanstamp_len);
+    else
+        fputs("null", fp);
+
+    fprintf(fp, ",\"sa_xattr_bytes\":%d,\"sa_xattrs\":[",
+        sa_xattr_nvl != NULL ? sa_xattr_size : 0);
+    if (sa_xattr_nvl != NULL) {
+        nvpair_t *elem = NULL;
+        boolean_t first_xa = B_TRUE;
+        while ((elem = nvlist_next_nvpair(sa_xattr_nvl, elem)) != NULL) {
+            if (nvpair_type(elem) != DATA_TYPE_BYTE_ARRAY)
+                continue;
+            uchar_t *val = NULL;
+            uint_t cnt = 0;
+            if (nvpair_value_byte_array(elem, &val, &cnt) != 0)
+                continue;
+            if (!first_xa)
+                fputc(',', fp);
+            first_xa = B_FALSE;
+
+            boolean_t printable = vz_is_printable_cstr(val, cnt);
+            size_t hex_len = cnt > 256 ? 256 : cnt;
+            boolean_t truncated = (cnt > hex_len) ? B_TRUE : B_FALSE;
+
+            fputs("{\"name\":", fp);
+            vz_json_write_escaped_str(fp, nvpair_name(elem));
+            fprintf(fp, ",\"size\":%u,\"is_printable\":%s,\"string_value\":",
+                cnt, printable ? "true" : "false");
+            if (printable) {
+                char *s = malloc((size_t)cnt + 1);
+                if (s != NULL) {
+                    memcpy(s, val, cnt);
+                    s[cnt] = '\0';
+                    vz_json_write_escaped_str(fp, s);
+                    free(s);
+                } else {
+                    fputs("\"\"", fp);
+                }
+            } else {
+                fputs("null", fp);
+            }
+            fputs(",\"hex_value\":", fp);
+            vz_json_write_hex_str(fp, val, hex_len);
+            fprintf(fp, ",\"truncated\":%s}", truncated ? "true" : "false");
+        }
+    }
+
+    fputs("],\"attributes\":[", fp);
+    boolean_t first_attr = B_TRUE;
+    vz_write_sa_layout_attrs_json(fp, sa, hdl->sa_bonus_tab, bhdr,
+        hdl->sa_bonus != NULL ? hdl->sa_bonus->db_size : bsize,
+        "bonus", &first_attr);
+    if (has_spill_sa) {
+        vz_write_sa_layout_attrs_json(fp, sa, hdl->sa_spill_tab,
+            SA_GET_HDR(hdl, SA_SPILL), hdl->sa_spill->db_size,
+            "spill", &first_attr);
+    }
+    fputs("]}", fp);
+
+    if (sa_xattr_nvl != NULL)
+        nvlist_free(sa_xattr_nvl);
+    free(symlink_target);
+    sa_handle_destroy(hdl);
 }
 
 static boolean_t
@@ -1476,6 +2246,13 @@ vz_write_dnode_json(FILE *fp, objset_t *os, uint64_t obj_id,
         fputs(",\"dsl_dataset_bonus\":", fp);
         if (!encrypted_bonus && doi.doi_bonus_type == DMU_OT_DSL_DATASET) {
             vz_write_dsl_dataset_bonus_json(fp, os->os_spa, bonus, bsize);
+        } else {
+            fputs("null", fp);
+        }
+
+        fputs(",\"sa_bonus\":", fp);
+        if (!encrypted_bonus && doi.doi_bonus_type == DMU_OT_SA) {
+            vz_write_sa_bonus_json(fp, os, obj_id, bonus, bsize);
         } else {
             fputs("null", fp);
         }
