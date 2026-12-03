@@ -1,4 +1,4 @@
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -682,7 +682,7 @@ fn build_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
 
     let router = if let Some(dir) = static_dir {
         let index = dir.join("index.html");
-        api.fallback_service(ServeDir::new(dir).not_found_service(ServeFile::new(index)))
+        api.fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)))
     } else {
         api
     };
@@ -693,9 +693,17 @@ fn build_router(state: AppState, static_dir: Option<PathBuf>) -> Router {
 #[derive(Debug, Parser)]
 #[command(name = "visual-zfs-server", about = "HTTP API server for Visual ZFS")]
 struct Cli {
-    /// Socket address to listen on
-    #[arg(long, default_value = "127.0.0.1:3000", value_name = "ADDR")]
-    bind: SocketAddr,
+    /// Full socket address to listen on (overrides --host, --port, HOST, and PORT)
+    #[arg(long, value_name = "ADDR")]
+    bind: Option<SocketAddr>,
+
+    /// IP address to bind to (falls back to HOST env var, then 127.0.0.1)
+    #[arg(long, value_name = "IP")]
+    host: Option<IpAddr>,
+
+    /// TCP port to listen on (falls back to PORT env var, then 3000)
+    #[arg(long, value_name = "PORT")]
+    port: Option<u16>,
 
     /// Maximum ARC size in MiB for libzpool
     #[arg(long, value_name = "MIB")]
@@ -718,7 +726,41 @@ struct Cli {
     static_dir: Option<PathBuf>,
 }
 
+fn resolve_bind_addr(cli: &Cli) -> SocketAddr {
+    if let Some(bind) = cli.bind {
+        return bind;
+    }
+
+    let host = cli.host.unwrap_or_else(|| {
+        std::env::var("HOST")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .map(|v| {
+                v.parse::<IpAddr>()
+                    .unwrap_or_else(|e| panic!("invalid HOST environment variable '{v}': {e}"))
+            })
+            .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST))
+    });
+
+    let port = cli.port.unwrap_or_else(|| {
+        std::env::var("PORT")
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .map(|v| {
+                v.parse::<u16>()
+                    .unwrap_or_else(|e| panic!("invalid PORT environment variable '{v}': {e}"))
+            })
+            .unwrap_or(3000)
+    });
+
+    SocketAddr::new(host, port)
+}
+
 fn build_config(cli: Cli) -> (SocketAddr, PoolManagerConfig, Option<PathBuf>) {
+    let bind_addr = resolve_bind_addr(&cli);
+
     let arc_max_bytes = cli
         .arc_max_mb
         .map(|mb| mb * 1024 * 1024)
@@ -748,10 +790,17 @@ fn build_config(cli: Cli) -> (SocketAddr, PoolManagerConfig, Option<PathBuf>) {
     }
 
     let cachefile = cli.cachefile.filter(|p| !p.as_os_str().is_empty());
-    let static_dir = cli.static_dir.filter(|p| p.is_dir());
+    let static_dir = cli.static_dir.and_then(|p| {
+        if p.is_dir() {
+            Some(p)
+        } else {
+            tracing::warn!("Configured --static-dir '{}' does not exist or is not a directory", p.display());
+            None
+        }
+    });
 
     (
-        cli.bind,
+        bind_addr,
         PoolManagerConfig {
             arc_max_bytes,
             image_dirs,
@@ -775,9 +824,10 @@ async fn main() {
     let (bind_addr, cfg, static_dir) = build_config(cli);
 
     tracing::info!(
-        "initializing libzpool (read-only, ARC max = {} MiB, image_dirs = {:?}, allow_host_devices = {})",
+        "initializing libzpool (read-only, ARC max = {} MiB, image_dirs = {:?}, static_dir = {:?}, allow_host_devices = {})",
         cfg.arc_max_bytes / (1024 * 1024),
         cfg.image_dirs,
+        static_dir,
         cfg.allow_host_devices
     );
 

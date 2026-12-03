@@ -1,0 +1,14 @@
+.git
+.gitignore
+.gitmodules
+README.md
+
+# Build artifacts and local dependencies
+backend/target
+frontend/node_modules
+frontend/dist
+frontend/tsconfig.tsbuildinfo
+
+# Only third_party/zfs/include is needed as a header fallback during compilation
+third_party/zfs/*
+!third_party/zfs/include
