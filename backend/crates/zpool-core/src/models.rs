@@ -486,7 +486,7 @@ pub struct SaBonus {
     pub gid_fuid: Option<String>,
     pub parent: Option<String>,
     pub links: Option<String>,
-    pub gen: Option<String>,
+    pub r#gen: Option<String>,
     pub atime: Option<SaTimestamp>,
     pub mtime: Option<SaTimestamp>,
     pub ctime: Option<SaTimestamp>,
