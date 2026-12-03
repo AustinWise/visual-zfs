@@ -1,15 +1,9 @@
 # syntax=docker/dockerfile:1
 
 # --- Stage 1: Build the React + TypeScript frontend ---
-FROM ubuntu:26.04 AS frontend-builder
+FROM node:26-trixie AS frontend-builder
 
 ENV DEBIAN_FRONTEND=noninteractive
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates \
-        nodejs \
-        npm \
-    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src/frontend
 
