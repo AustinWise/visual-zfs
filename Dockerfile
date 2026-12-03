@@ -56,17 +56,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libnvpair3linux \
         libzfs7linux \
         libzpool7linux \
-    && rm -rf /var/lib/apt/lists/* \
-    && groupadd --system --gid 10001 visualzfs \
-    && useradd --system --uid 10001 --gid visualzfs --home-dir /app --shell /usr/sbin/nologin visualzfs
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
 COPY --from=backend-builder /src/backend/target/release/visual-zfs-server /usr/local/bin/visual-zfs-server
-COPY --from=frontend-builder --chown=visualzfs:visualzfs /src/frontend/dist /app/static
-COPY --chown=visualzfs:visualzfs test-data /app/test-data
+COPY --from=frontend-builder /src/frontend/dist /app/static
+COPY test-data /app/test-data
 
-USER visualzfs:visualzfs
+USER ubuntu:ubuntu
 
 ENV HOST=0.0.0.0 \
     PORT=8080 \
