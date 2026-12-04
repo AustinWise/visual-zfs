@@ -6,19 +6,18 @@ mod runtime;
 pub use error::ZpoolError;
 pub use manager::{PoolManager, PoolManagerConfig};
 pub use models::{
-    parse_checksum_str, parse_object_id, parse_u64_flexible, parse_zdb_block_spec, BlkptrInfo,
-    BlockChecksumStatus, BlockReadResponse, BlockTreeEntry, BlockTreeParent, BlockVdevRef,
-    BookmarkInfo, CloneRef, ComputedChecksum, DatasetInfo, DiscoveredPool, DnodeDetail,
-    DnodeSummary, DslDatasetBonus, DslDirBonus, DslDirNode, DvaInfo, HistogramBucket,
+    BlkptrInfo, BlockChecksumStatus, BlockReadResponse, BlockTreeEntry, BlockTreeParent,
+    BlockVdevRef, BookmarkInfo, CloneRef, ComputedChecksum, DatasetInfo, DiscoveredPool,
+    DnodeDetail, DnodeSummary, DslDatasetBonus, DslDirBonus, DslDirNode, DvaInfo, HistogramBucket,
     IndirectBlkptrEntry, LabelInspection, LogSpacemapEntriesResponse, LogSpacemapSummary,
     MetaslabGroupInfo, MetaslabRangeTreeStats, MetaslabSpacemapResponse, MetaslabSummary,
     MosSummary, ObjectBlocksResponse, ObjectDetailResponse, ObjectListResponse, ObjectPayload,
     ObjsetSummary, PathResolveResponse, PathStep, PoolDatasetsResponse, PoolFeatureInfo,
     PoolListResponse, PoolLogSpacemapsResponse, PoolSummary, ReadDvaBlockParams,
     ReadObjectBlockParams, SaAttrEntry, SaAttrLayoutEntry, SaAttrRegEntry, SaBonus, SaTimestamp,
-    SaXattrEntry, SpaceMapEntry, SpacemapQueryParams,
-    UberblockInfo, UsedBreakdown, VdevLabelInfo, VdevMetaslabsResponse, VdevNode,
-    VdevTreeResponse, ZapEntry, ZapStats, ZplDirEntry,
+    SaXattrEntry, SpaceMapEntry, SpacemapQueryParams, UberblockInfo, UsedBreakdown, VdevLabelInfo,
+    VdevMetaslabsResponse, VdevNode, VdevTreeResponse, ZapEntry, ZapStats, ZplDirEntry,
+    parse_checksum_str, parse_object_id, parse_u64_flexible, parse_zdb_block_spec,
 };
 pub use runtime::DEFAULT_ARC_MAX_BYTES;
 
@@ -114,9 +113,11 @@ mod tests {
         assert_eq!(summary.uberblock.rootbp.dvas[0].offset_hex, "0x5a200");
         assert_eq!(summary.uberblock.rootbp.dvas[0].asize_hex, "0x200");
         assert_eq!(summary.uberblock.rootbp.fill, "57");
-        assert!(summary
-            .features_for_read
-            .contains(&"com.delphix:embedded_data".to_string()));
+        assert!(
+            summary
+                .features_for_read
+                .contains(&"com.delphix:embedded_data".to_string())
+        );
         assert_eq!(
             summary.config.get("pool_guid").and_then(|v| v.as_str()),
             Some("8641574198018969262")
@@ -315,7 +316,10 @@ mod tests {
                 assert!(page.next_cursor.is_none());
                 break;
             }
-            cursor = page.next_cursor.as_deref().map(|s| s.parse::<u64>().unwrap());
+            cursor = page
+                .next_cursor
+                .as_deref()
+                .map(|s| s.parse::<u64>().unwrap());
         }
         assert!(pages >= 4, "expected multiple pages for 57 MOS objects");
         assert_eq!(all_mos_ids.len(), 57);
@@ -412,11 +416,13 @@ mod tests {
         assert_eq!(fat_dir.object.summary.lsize, "32768");
         assert_eq!(fat_dir.object.summary.dnode_size, "512");
         assert_eq!(fat_dir.object.summary.max_blkid, "1");
-        assert!(fat_dir
-            .object
-            .summary
-            .flag_names
-            .contains(&"USED_BYTES".to_string()));
+        assert!(
+            fat_dir
+                .object
+                .summary
+                .flag_names
+                .contains(&"USED_BYTES".to_string())
+        );
         assert!(!fat_dir.object.blkptrs.is_empty());
 
         // 10. POSIX Path Resolution (`zdb -O`)
@@ -486,13 +492,8 @@ mod tests {
         );
         assert!(matches!(missing, Err(ZpoolError::NotFound { .. })));
 
-        let invalid_mos_resolve = manager.resolve_path(
-            "test-pool".to_string(),
-            0,
-            "/".to_string(),
-            None,
-            None,
-        );
+        let invalid_mos_resolve =
+            manager.resolve_path("test-pool".to_string(), 0, "/".to_string(), None, None);
         assert!(matches!(
             invalid_mos_resolve,
             Err(ZpoolError::InvalidInput(_))
@@ -529,7 +530,12 @@ mod tests {
                     .find(|e| e.key == "org.illumos:checksum_salt")
                     .expect("checksum_salt entry should exist");
                 assert_eq!(salt.display_kind, "hex");
-                assert!(salt.hex_value.as_deref().unwrap_or("").starts_with("f814ccb4"));
+                assert!(
+                    salt.hex_value
+                        .as_deref()
+                        .unwrap_or("")
+                        .starts_with("f814ccb4")
+                );
             }
             other => panic!("expected Zap payload for MOS obj 1, got {other:?}"),
         }
@@ -579,7 +585,10 @@ mod tests {
             .expect("MOS obj 132 should load");
         match &mos_objarr.object.payload {
             ObjectPayload::ObjectArray { values, .. } => {
-                assert_eq!(values, &vec!["138".to_string(), "137".to_string(), "135".to_string()]);
+                assert_eq!(
+                    values,
+                    &vec!["138".to_string(), "137".to_string(), "135".to_string()]
+                );
             }
             other => panic!("expected ObjectArray for MOS obj 132, got {other:?}"),
         }
@@ -587,7 +596,10 @@ mod tests {
         let mos_u64 = manager
             .get_object("test-pool".to_string(), 0, 136, None, None)
             .expect("MOS obj 136 should load");
-        assert!(matches!(mos_u64.object.payload, ObjectPayload::Uint64Array { .. }));
+        assert!(matches!(
+            mos_u64.object.payload,
+            ObjectPayload::Uint64Array { .. }
+        ));
 
         // 14. ZPL Directory (MicroZAP obj 34 & Fat ZAP obj 385), SA Registration (35), SA Layouts (36), Master Node (1), Plain File (2)
         let subfs_root_dir = manager
@@ -701,11 +713,15 @@ mod tests {
         assert_eq!(root_sa.gid.as_deref(), Some("0"));
         assert_eq!(root_sa.parent.as_deref(), Some("34"));
         assert_eq!(root_sa.links.as_deref(), Some("4"));
-        assert_eq!(root_sa.gen.as_deref(), Some("23"));
+        assert_eq!(root_sa.r#gen.as_deref(), Some("23"));
         assert_eq!(root_sa.pflags_hex.as_deref(), Some("0x840800000144"));
         assert!(root_sa.pflag_names.contains(&"ZFS_ACL_TRIVIAL".to_string()));
         assert!(root_sa.pflag_names.contains(&"ZFS_PROJID".to_string()));
-        assert!(root_sa.pflag_names.contains(&"ZFS_NO_EXECS_DENIED".to_string()));
+        assert!(
+            root_sa
+                .pflag_names
+                .contains(&"ZFS_NO_EXECS_DENIED".to_string())
+        );
         assert_eq!(root_sa.projid.as_deref(), Some("0"));
         assert!(root_sa.atime.is_some());
         assert!(root_sa.mtime.is_some());
@@ -735,7 +751,7 @@ mod tests {
         assert_eq!(file_sa.size.as_deref(), Some("33"));
         assert_eq!(file_sa.parent.as_deref(), Some("34"));
         assert_eq!(file_sa.links.as_deref(), Some("1"));
-        assert_eq!(file_sa.gen.as_deref(), Some("43"));
+        assert_eq!(file_sa.r#gen.as_deref(), Some("43"));
         assert_eq!(file_sa.pflags_hex.as_deref(), Some("0x840800000004"));
         assert_eq!(file_sa.projid.as_deref(), Some("0"));
 
@@ -747,7 +763,7 @@ mod tests {
         assert_eq!(fat_sa.path.as_deref(), Some("/fat-zap-dir"));
         assert_eq!(fat_sa.parent.as_deref(), Some("34"));
         assert_eq!(fat_sa.links.as_deref(), Some("2"));
-        assert_eq!(fat_sa.gen.as_deref(), Some("51"));
+        assert_eq!(fat_sa.r#gen.as_deref(), Some("51"));
         assert_eq!(fat_sa.size.as_deref(), Some("3"));
 
         let nested_sa = resolved_nested
@@ -758,7 +774,7 @@ mod tests {
         assert_eq!(nested_sa.path.as_deref(), Some("/test-dir/1.txt"));
         assert_eq!(nested_sa.parent.as_deref(), Some("128"));
         assert_eq!(nested_sa.size.as_deref(), Some("2"));
-        assert_eq!(nested_sa.gen.as_deref(), Some("46"));
+        assert_eq!(nested_sa.r#gen.as_deref(), Some("46"));
 
         // Special object -1 ZAP payload
         match &userused.object.payload {
@@ -771,7 +787,17 @@ mod tests {
         // 15. Lazy Indirect Block Tree Traversal (`zdb -ddddd`)
         // 15a. sub-fs obj 385 (L1 -> 2 L0 blocks)
         let fat_root_blocks = manager
-            .get_object_blocks("test-pool".to_string(), 388, 385, None, 0, 128, false, None, None)
+            .get_object_blocks(
+                "test-pool".to_string(),
+                388,
+                385,
+                None,
+                0,
+                128,
+                false,
+                None,
+                None,
+            )
             .expect("obj 385 root blocks should load");
         assert_eq!(fat_root_blocks.nlevels, 2);
         assert_eq!(fat_root_blocks.level, 1);
@@ -1086,10 +1112,12 @@ mod tests {
         assert_eq!(sm0_txg23_free.filtered_total, "6");
         assert_eq!(sm0_txg23_free.entries.len(), 6);
         assert!(!sm0_txg23_free.has_more);
-        assert!(sm0_txg23_free
-            .entries
-            .iter()
-            .all(|e| e.op == "free" && e.txg == "23"));
+        assert!(
+            sm0_txg23_free
+                .entries
+                .iter()
+                .all(|e| e.op == "free" && e.txg == "23")
+        );
         assert_eq!(sm0_txg23_free.entries[0].offset_hex, "0x1400");
         assert_eq!(sm0_txg23_free.entries[0].length_hex, "0x1a00");
 
@@ -1151,10 +1179,12 @@ mod tests {
             )
             .expect("filtered log spacemap entries should load");
         assert!(!log_ms0.entries.is_empty());
-        assert!(log_ms0
-            .entries
-            .iter()
-            .all(|e| e.metaslab_id.as_deref() == Some("0") && e.is_obsolete == Some(false)));
+        assert!(
+            log_ms0
+                .entries
+                .iter()
+                .all(|e| e.metaslab_id.as_deref() == Some("0") && e.is_obsolete == Some(false))
+        );
 
         // Out-of-range vdev / metaslab return NotFound
         let bad_vdev = manager.get_vdev_metaslabs("test-pool".to_string(), 99, None, None);
