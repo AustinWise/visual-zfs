@@ -32,7 +32,9 @@ fn main() {
             link_paths.extend(lib.link_paths);
         }
         Err(err) => {
-            println!("cargo:warning=pkg-config libzfs_core probe failed ({err}); falling back to default OpenZFS paths");
+            println!(
+                "cargo:warning=pkg-config libzfs_core probe failed ({err}); falling back to default OpenZFS paths"
+            );
             include_paths.push(PathBuf::from("/usr/include/libzfs"));
             include_paths.push(PathBuf::from("/usr/include/libspl"));
         }

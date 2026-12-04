@@ -14,9 +14,9 @@ use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
 use zpool_core::{
-    parse_checksum_str, parse_object_id, parse_u64_flexible, parse_zdb_block_spec, PoolManager,
-    PoolManagerConfig, ReadDvaBlockParams, ReadObjectBlockParams, SpacemapQueryParams, ZpoolError,
-    DEFAULT_ARC_MAX_BYTES,
+    DEFAULT_ARC_MAX_BYTES, PoolManager, PoolManagerConfig, ReadDvaBlockParams,
+    ReadObjectBlockParams, SpacemapQueryParams, ZpoolError, parse_checksum_str, parse_object_id,
+    parse_u64_flexible, parse_zdb_block_spec,
 };
 
 #[derive(Clone)]
@@ -260,7 +260,12 @@ async fn list_objset_objects(
             "invalid objset_id '{objset_id_str}'"
         )))
     })?;
-    let after = match query.after.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let after = match query
+        .after
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(raw) => Some(raw.parse::<u64>().map_err(|_| {
             ApiError::from(ZpoolError::InvalidInput(format!(
                 "invalid cursor 'after={raw}'"
@@ -383,7 +388,12 @@ async fn read_pool_block(
     Path(pool): Path<String>,
     Json(body): Json<BlockReadBody>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let view_offset = match body.view_offset.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let view_offset = match body
+        .view_offset
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(raw) => parse_u64_flexible(raw, false).map_err(ApiError::from)?,
         None => 0,
     };
@@ -397,7 +407,12 @@ async fn read_pool_block(
             )))
         })?;
         let obj_id = parse_object_id(obj_str).map_err(ApiError::from)?;
-        let blkid = match body.blkid.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let blkid = match body
+            .blkid
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             Some(raw) => parse_u64_flexible(raw, false).map_err(ApiError::from)?,
             None => 0,
         };
@@ -418,7 +433,12 @@ async fn read_pool_block(
         return Ok(Json(res));
     }
 
-    let mut params = if let Some(spec) = body.spec.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let mut params = if let Some(spec) = body
+        .spec
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         parse_zdb_block_spec(spec).map_err(ApiError::from)?
     } else {
         let vdev_str = body
@@ -451,7 +471,12 @@ async fn read_pool_block(
 
         let offset = parse_u64_flexible(offset_str, false).map_err(ApiError::from)?;
         let psize = parse_u64_flexible(psize_str, false).map_err(ApiError::from)?;
-        let lsize = match body.lsize.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let lsize = match body
+            .lsize
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             Some(raw) => parse_u64_flexible(raw, false).map_err(ApiError::from)?,
             None => psize,
         };
@@ -507,10 +532,9 @@ async fn read_pool_block(
     params.view_offset = view_offset;
     params.view_len = view_len;
 
-    let res = run_blocking(move || {
-        manager.read_dva_block(pool, params, body.search_dir, body.cachefile)
-    })
-    .await?;
+    let res =
+        run_blocking(move || manager.read_dva_block(pool, params, body.search_dir, body.cachefile))
+            .await?;
     Ok(Json(res))
 }
 
@@ -525,10 +549,9 @@ async fn get_labels(
 
 fn parse_opt_u64(raw: Option<&str>, field: &str) -> Result<Option<u64>, ApiError> {
     match raw.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(s) => s
-            .parse::<u64>()
-            .map(Some)
-            .map_err(|_| ApiError::from(ZpoolError::InvalidInput(format!("invalid {field} '{s}'")))),
+        Some(s) => s.parse::<u64>().map(Some).map_err(|_| {
+            ApiError::from(ZpoolError::InvalidInput(format!("invalid {field} '{s}'")))
+        }),
         None => Ok(None),
     }
 }
@@ -587,7 +610,14 @@ async fn get_metaslab_spacemap(
     let params = build_spacemap_params(&query, true)?;
     let manager = Arc::clone(&state.manager);
     let res = run_blocking(move || {
-        manager.get_metaslab_spacemap(pool, vdev_id, ms_id, params, query.search_dir, query.cachefile)
+        manager.get_metaslab_spacemap(
+            pool,
+            vdev_id,
+            ms_id,
+            params,
+            query.search_dir,
+            query.cachefile,
+        )
     })
     .await?;
     Ok(Json(res))
@@ -599,10 +629,9 @@ async fn get_pool_log_spacemaps(
     Query(query): Query<PoolSourceQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
     let manager = Arc::clone(&state.manager);
-    let res = run_blocking(move || {
-        manager.get_log_spacemaps(pool, query.search_dir, query.cachefile)
-    })
-    .await?;
+    let res =
+        run_blocking(move || manager.get_log_spacemaps(pool, query.search_dir, query.cachefile))
+            .await?;
     Ok(Json(res))
 }
 
@@ -794,7 +823,10 @@ fn build_config(cli: Cli) -> (SocketAddr, PoolManagerConfig, Option<PathBuf>) {
         if p.is_dir() {
             Some(p)
         } else {
-            tracing::warn!("Configured --static-dir '{}' does not exist or is not a directory", p.display());
+            tracing::warn!(
+                "Configured --static-dir '{}' does not exist or is not a directory",
+                p.display()
+            );
             None
         }
     });

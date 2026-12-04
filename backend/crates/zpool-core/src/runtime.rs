@@ -1,4 +1,4 @@
-use std::ffi::{c_char, CStr, CString};
+use std::ffi::{CStr, CString, c_char};
 use std::ptr;
 
 use serde_json::Value;
@@ -14,11 +14,11 @@ use zpool_sys::{
 
 use crate::error::ZpoolError;
 use crate::models::{
-    pool_state_name, BlkptrInfo, BlockReadResponse, DvaInfo, LabelInspection,
-    LogSpacemapEntriesResponse, MetaslabSpacemapResponse, ObjectBlocksResponse,
-    ObjectDetailResponse, ObjectListResponse, PathResolveResponse, PoolDatasetsResponse,
-    PoolLogSpacemapsResponse, PoolSummary, ReadDvaBlockParams, ReadObjectBlockParams,
-    SpacemapQueryParams, UberblockInfo, VdevMetaslabsResponse, VdevTreeResponse,
+    BlkptrInfo, BlockReadResponse, DvaInfo, LabelInspection, LogSpacemapEntriesResponse,
+    MetaslabSpacemapResponse, ObjectBlocksResponse, ObjectDetailResponse, ObjectListResponse,
+    PathResolveResponse, PoolDatasetsResponse, PoolLogSpacemapsResponse, PoolSummary,
+    ReadDvaBlockParams, ReadObjectBlockParams, SpacemapQueryParams, UberblockInfo,
+    VdevMetaslabsResponse, VdevTreeResponse, pool_state_name,
 };
 
 /// Default ARC cap (256 MiB), matching OpenZFS `zdb`.
@@ -153,12 +153,7 @@ impl SpaHandle {
         let mut err_buf = [0i8; 512];
 
         let rc = unsafe {
-            vz_spa_get_vdev_tree_json(
-                self.ptr,
-                &mut json_ptr,
-                err_buf.as_mut_ptr(),
-                err_buf.len(),
-            )
+            vz_spa_get_vdev_tree_json(self.ptr, &mut json_ptr, err_buf.as_mut_ptr(), err_buf.len())
         };
 
         if rc != 0 {
@@ -178,12 +173,7 @@ impl SpaHandle {
         let mut err_buf = [0i8; 512];
 
         let rc = unsafe {
-            vz_spa_get_datasets_json(
-                self.ptr,
-                &mut json_ptr,
-                err_buf.as_mut_ptr(),
-                err_buf.len(),
-            )
+            vz_spa_get_datasets_json(self.ptr, &mut json_ptr, err_buf.as_mut_ptr(), err_buf.len())
         };
 
         if rc != 0 {

@@ -7,14 +7,14 @@ use serde_json::Value;
 
 use crate::error::ZpoolError;
 use crate::models::{
-    pool_state_name, BlockReadResponse, DiscoveredPool, LabelInspection,
-    LogSpacemapEntriesResponse, MetaslabSpacemapResponse, ObjectBlocksResponse,
-    ObjectDetailResponse, ObjectListResponse, PathResolveResponse, PoolDatasetsResponse,
-    PoolListResponse, PoolLogSpacemapsResponse, PoolSummary, ReadDvaBlockParams,
-    ReadObjectBlockParams, SpacemapQueryParams, VdevMetaslabsResponse, VdevTreeResponse,
+    BlockReadResponse, DiscoveredPool, LabelInspection, LogSpacemapEntriesResponse,
+    MetaslabSpacemapResponse, ObjectBlocksResponse, ObjectDetailResponse, ObjectListResponse,
+    PathResolveResponse, PoolDatasetsResponse, PoolListResponse, PoolLogSpacemapsResponse,
+    PoolSummary, ReadDvaBlockParams, ReadObjectBlockParams, SpacemapQueryParams,
+    VdevMetaslabsResponse, VdevTreeResponse, pool_state_name,
 };
 use crate::runtime::{
-    discover_pools_raw, read_labels_raw, LibzpoolGuard, SpaHandle, DEFAULT_ARC_MAX_BYTES,
+    DEFAULT_ARC_MAX_BYTES, LibzpoolGuard, SpaHandle, discover_pools_raw, read_labels_raw,
 };
 
 #[derive(Debug, Clone)]
@@ -229,11 +229,8 @@ impl PoolManager {
                             cachefile,
                             reply,
                         } => {
-                            let res = state.open_pool(
-                                &name,
-                                search_dir.as_deref(),
-                                cachefile.as_deref(),
-                            );
+                            let res =
+                                state.open_pool(&name, search_dir.as_deref(), cachefile.as_deref());
                             let _ = reply.send(res);
                         }
                         WorkerCmd::ClosePool { name, reply } => {
@@ -259,11 +256,8 @@ impl PoolManager {
                             cachefile,
                             reply,
                         } => {
-                            let res = state.get_vdevs(
-                                &name,
-                                search_dir.as_deref(),
-                                cachefile.as_deref(),
-                            );
+                            let res =
+                                state.get_vdevs(&name, search_dir.as_deref(), cachefile.as_deref());
                             let _ = reply.send(res);
                         }
                         WorkerCmd::GetDatasets {
@@ -907,20 +901,19 @@ impl WorkerState {
         }
 
         // 3. Scan configured or requested cachefile.
-        let cachefile_owned: Option<String> = if let Some(cf) =
-            extra_cachefile.filter(|s| !s.is_empty())
-        {
-            let valid = self.validate_path(cf)?;
-            Some(valid.to_string_lossy().into_owned())
-        } else if let Some(cf) = &self.config.cachefile {
-            if cf.exists() {
-                Some(cf.to_string_lossy().into_owned())
+        let cachefile_owned: Option<String> =
+            if let Some(cf) = extra_cachefile.filter(|s| !s.is_empty()) {
+                let valid = self.validate_path(cf)?;
+                Some(valid.to_string_lossy().into_owned())
+            } else if let Some(cf) = &self.config.cachefile {
+                if cf.exists() {
+                    Some(cf.to_string_lossy().into_owned())
+                } else {
+                    None
+                }
             } else {
                 None
-            }
-        } else {
-            None
-        };
+            };
 
         if let Some(cf_str) = cachefile_owned.as_deref() {
             if let Ok(val) = discover_pools_raw(None, Some(cf_str)) {
