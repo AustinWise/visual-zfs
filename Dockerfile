@@ -56,7 +56,6 @@ WORKDIR /app
 
 COPY --from=backend-builder /src/backend/target/release/visual-zfs-server /usr/local/bin/visual-zfs-server
 COPY --from=frontend-builder /src/frontend/dist /app/static
-COPY test-data /app/test-data
 
 USER ubuntu:ubuntu
 
@@ -66,4 +65,4 @@ ENV HOST=0.0.0.0 \
 
 EXPOSE 8080
 
-ENTRYPOINT ["/usr/local/bin/visual-zfs-server", "--static-dir", "/app/static", "--image-dir", "/app/test-data"]
+ENTRYPOINT ["/usr/local/bin/visual-zfs-server", "--static-dir", "/app/static"]

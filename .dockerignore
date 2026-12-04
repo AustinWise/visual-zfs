@@ -3,6 +3,9 @@
 .gitmodules
 README.md
 
+# Don't include the large test pools in image.
+test-data
+
 # Ignore generated credentials from google-github-actions/auth
 gha-creds-*.json
 
