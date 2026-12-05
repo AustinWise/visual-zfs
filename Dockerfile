@@ -51,6 +51,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libzfs7linux \
         libzpool7linux \
         nginx \
+        tini \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -68,4 +69,5 @@ ENV PORT=8080 \
 
 EXPOSE 8080
 
-ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["bash", "/usr/local/bin/entrypoint.sh"]
