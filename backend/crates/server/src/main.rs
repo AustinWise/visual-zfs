@@ -11,7 +11,7 @@ use dropshot::{
     ServerBuilder, TypedBody,
 };
 use zpool_core::{
-     BlockReadResponse, DEFAULT_ARC_MAX_BYTES, LabelInspection, LogSpacemapEntriesResponse,
+    BlockReadResponse, DEFAULT_ARC_MAX_BYTES, LabelInspection, LogSpacemapEntriesResponse,
     MetaslabSpacemapResponse, ObjectBlocksResponse, ObjectDetailResponse, ObjectListResponse,
     PathResolveResponse, PoolDatasetsResponse, PoolListResponse, PoolLogSpacemapsResponse,
     PoolManager, PoolManagerConfig, PoolSummary, ReadDvaBlockParams, ReadObjectBlockParams,
@@ -176,8 +176,9 @@ impl VisualZfsApi for ServerImpl {
         let pool = path.into_inner().pool;
         let query = query.into_inner();
         let manager = Arc::clone(&rqctx.context().manager);
-        let res = run_blocking(move || manager.get_summary(pool, query.search_dir, query.cachefile))
-            .await?;
+        let res =
+            run_blocking(move || manager.get_summary(pool, query.search_dir, query.cachefile))
+                .await?;
         Ok(HttpResponseOk(res))
     }
 
@@ -189,8 +190,8 @@ impl VisualZfsApi for ServerImpl {
         let pool = path.into_inner().pool;
         let query = query.into_inner();
         let manager = Arc::clone(&rqctx.context().manager);
-        let res =
-            run_blocking(move || manager.get_vdevs(pool, query.search_dir, query.cachefile)).await?;
+        let res = run_blocking(move || manager.get_vdevs(pool, query.search_dir, query.cachefile))
+            .await?;
         Ok(HttpResponseOk(res))
     }
 
@@ -202,8 +203,9 @@ impl VisualZfsApi for ServerImpl {
         let pool = path.into_inner().pool;
         let query = query.into_inner();
         let manager = Arc::clone(&rqctx.context().manager);
-        let res = run_blocking(move || manager.get_datasets(pool, query.search_dir, query.cachefile))
-            .await?;
+        let res =
+            run_blocking(move || manager.get_datasets(pool, query.search_dir, query.cachefile))
+                .await?;
         Ok(HttpResponseOk(res))
     }
 
@@ -597,9 +599,10 @@ impl VisualZfsApi for ServerImpl {
         let pool = path.into_inner().pool;
         let query = query.into_inner();
         let manager = Arc::clone(&rqctx.context().manager);
-        let res =
-            run_blocking(move || manager.get_log_spacemaps(pool, query.search_dir, query.cachefile))
-                .await?;
+        let res = run_blocking(move || {
+            manager.get_log_spacemaps(pool, query.search_dir, query.cachefile)
+        })
+        .await?;
         Ok(HttpResponseOk(res))
     }
 
@@ -622,7 +625,13 @@ impl VisualZfsApi for ServerImpl {
         let params = build_log_spacemap_params(&query)?;
         let manager = Arc::clone(&rqctx.context().manager);
         let res = run_blocking(move || {
-            manager.get_log_spacemap_entries(pool, sm_obj, params, query.search_dir, query.cachefile)
+            manager.get_log_spacemap_entries(
+                pool,
+                sm_obj,
+                params,
+                query.search_dir,
+                query.cachefile,
+            )
         })
         .await?;
         Ok(HttpResponseOk(res))
@@ -642,15 +651,15 @@ impl VisualZfsApi for ServerImpl {
 #[derive(Debug, Parser)]
 #[command(name = "visual-zfs-server", about = "HTTP API server for Visual ZFS")]
 struct Cli {
-    /// Full socket address to listen on (overrides --host, --port, HOST, and PORT)
+    /// Full socket address to listen on (overrides --host and --port)
     #[arg(long, value_name = "ADDR")]
     bind: Option<SocketAddr>,
 
-    /// IP address to bind to (falls back to HOST env var, then 127.0.0.1)
+    /// IP address to bind to (falls back 127.0.0.1)
     #[arg(long, value_name = "IP")]
     host: Option<IpAddr>,
 
-    /// TCP port to listen on (falls back to PORT env var, then 3000)
+    /// TCP port to listen on (falls back to 3000)
     #[arg(long, value_name = "PORT")]
     port: Option<u16>,
 
@@ -659,7 +668,7 @@ struct Cli {
     arc_max_mb: Option<u64>,
 
     /// Directories containing pool image files (can be specified multiple times)
-    #[arg(long = "image-dir", value_name = "DIR")]
+    #[arg(long = "image-dir", value_name = "DIR", env = "VISUAL_ZFS_IMAGE_DIR")]
     image_dirs: Vec<PathBuf>,
 
     /// Path to a ZFS cachefile
@@ -684,29 +693,8 @@ fn resolve_bind_addr(cli: &Cli) -> SocketAddr {
         return bind;
     }
 
-    let host = cli.host.unwrap_or_else(|| {
-        std::env::var("HOST")
-            .ok()
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-            .map(|v| {
-                v.parse::<IpAddr>()
-                    .unwrap_or_else(|e| panic!("invalid HOST environment variable '{v}': {e}"))
-            })
-            .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST))
-    });
-
-    let port = cli.port.unwrap_or_else(|| {
-        std::env::var("PORT")
-            .ok()
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-            .map(|v| {
-                v.parse::<u16>()
-                    .unwrap_or_else(|e| panic!("invalid PORT environment variable '{v}': {e}"))
-            })
-            .unwrap_or(3000)
-    });
+    let host = cli.host.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    let port = cli.port.unwrap_or(3000);
 
     SocketAddr::new(host, port)
 }
@@ -904,8 +892,7 @@ mod tests {
             )
         });
         assert_eq!(
-            existing,
-            generated,
+            existing, generated,
             "frontend/openapi.json is out of sync with the Dropshot API; regenerate with `npm --prefix frontend run sync:api`"
         );
     }
