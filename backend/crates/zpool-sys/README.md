@@ -45,3 +45,27 @@ constraints:
      cachefiles, or `/dev` (requires read permissions on underlying block devices).
   3. **Standalone vdev label mode** (`zdb -l <dev>`): Read the 4 vdev labels and 128
      uberblock slots from a device/image file without importing a pool.
+
+### Include Paths, Libraries, and ABI Flags
+
+On this machine (OpenZFS 2.4.1), the internal ZFS headers used by `zdb`
+(`sys/zfs_context.h`, `sys/spa_impl.h`, `sys/dmu.h`, `sys/dmu_objset.h`, `sys/vdev_impl.h`,
+`sys/metaslab_impl.h`, `sys/zap_impl.h`, `sys/dsl_*.h`, `sys/blkptr.h`, `libzdb.h`, etc.)
+are installed under `/usr/include/libzfs` and `/usr/include/libspl`.
+
+`build.rs` in `crates/zpool-sys` will discover build flags via `pkg-config` (`libzfs_core`)
+with fallback/override environment variables (e.g. `ZFS_INCLUDE_DIR`):
+
+- **Include flags** (from `pkg-config --cflags libzfs_core`):
+  `-I/usr/include/libzfs -I/usr/include/libspl -I/usr/include/blkid -I/usr/include/uuid -I/usr/include/tirpc`
+- **Libraries to link** (matching OpenZFS `cmd/zdb/Makefile.am`):
+  `-lzpool -lzfs_core -lnvpair` (plus `-lcrypto` if needed later).
+  - *Note*: Avoid linking `-lzfs` alongside `-lzpool` to prevent symbol collisions, as both
+    embed `libzutil` helpers (`zpool_read_label`, `zpool_search_import`, `zpool_find_config`).
+- **Critical ABI Requirement (`ZFS_DEBUG`)**:
+  OpenZFS builds `libzpool` with `LIBZPOOL_CPPFLAGS = -DDEBUG -UNDEBUG -DZFS_DEBUG`
+  (confirmed on this host by exported `zfs_refcount_add` and `reference_tracking_enable`
+  symbols in `libzpool.so`). Any C shim or header parsing **must** compile with
+  `-DDEBUG -UNDEBUG -DZFS_DEBUG`; omitting these flags changes struct layouts such as
+  `zfs_refcount_t` inside `spa_t`, `vdev_t`, `dmu_objset_t`, and `dnode_t`, causing silent
+  ABI corruption and crashes.
