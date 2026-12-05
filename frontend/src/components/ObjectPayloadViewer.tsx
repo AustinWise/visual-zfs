@@ -456,7 +456,9 @@ export function ObjectPayloadViewer({
         </div>
 
         {payload.error && <div className="error-banner">{payload.error}</div>}
-        {payload.value && <NvlistTree data={payload.value} />}
+        {payload.value !== null && payload.value !== undefined && (
+          <NvlistTree data={payload.value} />
+        )}
       </div>
     );
   }

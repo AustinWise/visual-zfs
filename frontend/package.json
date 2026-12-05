@@ -7,11 +7,14 @@
     "dev": "vite --host 127.0.0.1 --port 5173",
     "build": "tsc -b && vite build",
     "typecheck": "tsc --noEmit",
-    "preview": "vite preview --host 127.0.0.1 --port 4173"
+    "preview": "vite preview --host 127.0.0.1 --port 4173",
+    "generate:api": "openapi-typescript ./openapi.json -o ./src/api/schema.d.ts",
+    "sync:api": "cargo run --manifest-path ../backend/Cargo.toml -p server -- --write-openapi ./openapi.json && npm run generate:api"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.66.0",
     "lucide-react": "^0.475.0",
+    "openapi-fetch": "^0.17.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-router-dom": "^7.2.0"
@@ -20,6 +23,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "openapi-typescript": "^7.13.0",
     "typescript": "~5.7.3",
     "vite": "^6.1.0"
   },

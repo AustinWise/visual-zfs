@@ -31,7 +31,7 @@ Visual ZFS is structured as a two-tier local web application:
                                    │ HTTP/JSON + SSE (/api/v1/...)
 ┌──────────────────────────────────▼───────────────────────────────────┐
 │                   Rust Backend (Cargo Workspace)                     │
-│  crates/server      – Axum HTTP API, static UI hosting, SSE jobs     │
+│  crates/server      – Dropshot HTTP/OpenAPI REST server              │
 │  crates/zpool-core  – Safe Rust domain types, PoolManager, worker    │
 │  crates/zpool-sys   – build.rs + thin C shim + raw FFI declarations  │
 └──────────────────────────────────┬───────────────────────────────────┘
@@ -83,11 +83,13 @@ visual-zfs/
 │   └── crates/
 │       ├── zpool-sys/              # build.rs + C shim (csrc/) + unsafe FFI bindings
 │       ├── zpool-core/             # Safe Rust wrappers, domain models, PoolManager
-│       └── server/                 # Axum REST/SSE server + optional embedded frontend assets
+│       └── server/                 # Dropshot OpenAPI REST server
+├── docker/                         # Nginx config template + single-container entrypoint
 ├── frontend/
-│   ├── package.json                # React 19, TypeScript, Vite, React Router, TanStack Query
+│   ├── openapi.json                # Generated OpenAPI 3.0.3 spec (enforced by cargo test)
+│   ├── package.json                # React 19, TypeScript, Vite, openapi-fetch, TanStack Query
 │   └── src/
-│       ├── api/                    # Typed API client & query hooks
+│       ├── api/                    # Generated schema.d.ts + typed openapi-fetch client & hooks
 │       ├── components/             # Reusable BlkptrBadge, DvaLink, ObjectLink, HexViewer, NvlistTree
 │       ├── pages/                  # PoolOverview, LabelView, DatasetView, ObjectView, BlockView, MetaslabView
 │       └── routes.tsx              # Deep-linkable URL schema
@@ -127,7 +129,7 @@ Core endpoints:
 
 - **Discovery & Pool Lifecycle**
   - `GET /api/v1/pools` — List available pools (configured image directories + cachefile).
-  - `POST /api/v1/pools/open` — Open a pool read-only (by name, image search dir, cachefile, or optional rewind `max_txg`).
+  - `POST /api/v1/pools` — Open a pool read-only (by name, image search dir, or cachefile).
   - `DELETE /api/v1/pools/{pool}` — Close an open pool session.
   - `GET /api/v1/labels?path=<dev_or_img>` — Read vdev labels `L0`–`L3` and uberblock ring without importing.
 - **Topology & Metadata**
@@ -145,6 +147,18 @@ Core endpoints:
   - `GET /api/v1/pools/{pool}/vdevs/{vdev_id}/metaslabs` — Metaslab list, stats, and histograms.
   - `GET /api/v1/pools/{pool}/vdevs/{vdev_id}/metaslabs/{ms_id}/spacemap?offset=<n>&limit=<n>` — Paginated space map entries.
   - `POST /api/v1/pools/{pool}/jobs/block-stats` & `GET /api/v1/jobs/{job_id}/events` — Asynchronous pool-wide traversal (`zdb -b`) with SSE progress updates.
+
+---
+
+## OpenAPI & TypeScript Client Generation
+
+The Rust server (`crates/server`) defines all routes via Oxide's **`dropshot`** (`#[dropshot::api_description]`) and `schemars::JsonSchema` derives on `zpool-core` models. After modifying backend routes or API structs, regenerate `frontend/openapi.json` and `frontend/src/api/schema.d.ts` with:
+
+```bash
+npm --prefix frontend run sync:api
+```
+
+`cargo test` runs `openapi_spec_is_up_to_date` to ensure `frontend/openapi.json` never drifts from the Rust server.
 
 ---
 

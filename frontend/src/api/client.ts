@@ -1,14 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import createClient from 'openapi-fetch';
+import type { paths } from './schema';
 import type {
+  ApiErrorBody,
   BlkptrInfo,
   BlockReadRequest,
   BlockReadResponse,
+  ClosePoolResponse,
   LabelInspection,
   LogSpacemapEntriesResponse,
   MetaslabSpacemapResponse,
   ObjectBlocksResponse,
   ObjectDetailResponse,
   ObjectListResponse,
+  OpenPoolRequest,
   PathResolveResponse,
   PoolDatasetsResponse,
   PoolListResponse,
@@ -19,44 +24,44 @@ import type {
   VdevTreeResponse,
 } from './types';
 
-async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
-    ...init,
-  });
-  if (!res.ok) {
-    let message = `HTTP ${res.status}`;
-    try {
-      const data = (await res.json()) as { error?: string };
-      if (data.error) message = data.error;
-    } catch {
-      // ignore JSON parse failure
-    }
-    throw new Error(message);
+export const apiClient = createClient<paths>({ baseUrl: '' });
+
+async function unwrap<T>(
+  call: Promise<{ data?: T; error?: ApiErrorBody; response: Response }>
+): Promise<T> {
+  const { data, error, response } = await call;
+  if (error !== undefined || !response.ok || data === undefined) {
+    throw new Error(error?.message || `HTTP ${response.status}`);
   }
-  return (await res.json()) as T;
+  return data;
 }
 
 export function usePools(searchDir?: string, cachefile?: string) {
-  const params = new URLSearchParams();
-  if (searchDir) params.set('search_dir', searchDir);
-  if (cachefile) params.set('cachefile', cachefile);
-  const qs = params.toString() ? `?${params.toString()}` : '';
-
   return useQuery({
     queryKey: ['pools', searchDir ?? '', cachefile ?? ''],
-    queryFn: () => apiFetch<PoolListResponse>(`/api/v1/pools${qs}`),
+    queryFn: () =>
+      unwrap<PoolListResponse>(
+        apiClient.GET('/api/v1/pools', {
+          params: {
+            query: {
+              search_dir: searchDir || undefined,
+              cachefile: cachefile || undefined,
+            },
+          },
+        })
+      ),
   });
 }
 
 export function useOpenPool() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { name: string; search_dir?: string; cachefile?: string }) =>
-      apiFetch<PoolSummary>('/api/v1/pools/open', {
-        method: 'POST',
-        body: JSON.stringify(body),
-      }),
+    mutationFn: (body: OpenPoolRequest) =>
+      unwrap<PoolSummary>(
+        apiClient.POST('/api/v1/pools', {
+          body,
+        })
+      ),
     onSuccess: (data) => {
       qc.invalidateQueries({ queryKey: ['pools'] });
       qc.setQueryData(['pool-summary', data.name], data);
@@ -68,9 +73,10 @@ export function useClosePool() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (pool: string) =>
-      apiFetch<{ pool: string; closed: boolean }>(
-        `/api/v1/pools/${encodeURIComponent(pool)}`,
-        { method: 'DELETE' }
+      unwrap<ClosePoolResponse>(
+        apiClient.DELETE('/api/v1/pools/{pool}', {
+          params: { path: { pool } },
+        })
       ),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['pools'] });
@@ -82,7 +88,11 @@ export function usePoolSummary(pool: string | undefined) {
   return useQuery({
     queryKey: ['pool-summary', pool ?? ''],
     queryFn: () =>
-      apiFetch<PoolSummary>(`/api/v1/pools/${encodeURIComponent(pool!)}/summary`),
+      unwrap<PoolSummary>(
+        apiClient.GET('/api/v1/pools/{pool}/summary', {
+          params: { path: { pool: pool! } },
+        })
+      ),
     enabled: Boolean(pool),
   });
 }
@@ -91,7 +101,11 @@ export function usePoolVdevs(pool: string | undefined) {
   return useQuery({
     queryKey: ['pool-vdevs', pool ?? ''],
     queryFn: () =>
-      apiFetch<VdevTreeResponse>(`/api/v1/pools/${encodeURIComponent(pool!)}/vdevs`),
+      unwrap<VdevTreeResponse>(
+        apiClient.GET('/api/v1/pools/{pool}/vdevs', {
+          params: { path: { pool: pool! } },
+        })
+      ),
     enabled: Boolean(pool),
   });
 }
@@ -100,7 +114,11 @@ export function usePoolDatasets(pool: string | undefined) {
   return useQuery({
     queryKey: ['pool-datasets', pool ?? ''],
     queryFn: () =>
-      apiFetch<PoolDatasetsResponse>(`/api/v1/pools/${encodeURIComponent(pool!)}/datasets`),
+      unwrap<PoolDatasetsResponse>(
+        apiClient.GET('/api/v1/pools/{pool}/datasets', {
+          params: { path: { pool: pool! } },
+        })
+      ),
     enabled: Boolean(pool),
   });
 }
@@ -110,11 +128,7 @@ export function useObjsetObjects(
   objsetId: string | undefined,
   opts: { after?: string; limit?: number; type?: string } = {}
 ) {
-  const params = new URLSearchParams();
-  if (opts.after) params.set('after', opts.after);
-  if (opts.limit) params.set('limit', String(opts.limit));
-  if (opts.type && opts.type.trim()) params.set('type', opts.type.trim());
-  const qs = params.toString() ? `?${params.toString()}` : '';
+  const trimmedType = opts.type?.trim() || undefined;
 
   return useQuery({
     queryKey: [
@@ -123,11 +137,20 @@ export function useObjsetObjects(
       objsetId ?? '',
       opts.after ?? '',
       opts.limit ?? 100,
-      opts.type?.trim() ?? '',
+      trimmedType ?? '',
     ],
     queryFn: () =>
-      apiFetch<ObjectListResponse>(
-        `/api/v1/pools/${encodeURIComponent(pool!)}/objsets/${encodeURIComponent(objsetId!)}/objects${qs}`
+      unwrap<ObjectListResponse>(
+        apiClient.GET('/api/v1/pools/{pool}/objsets/{objset_id}/objects', {
+          params: {
+            path: { pool: pool!, objset_id: objsetId! },
+            query: {
+              after: opts.after || undefined,
+              limit: opts.limit,
+              type: trimmedType,
+            },
+          },
+        })
       ),
     enabled: Boolean(pool && objsetId !== undefined && objsetId !== ''),
   });
@@ -141,8 +164,12 @@ export function useObjsetObject(
   return useQuery({
     queryKey: ['objset-object', pool ?? '', objsetId ?? '', objId ?? ''],
     queryFn: () =>
-      apiFetch<ObjectDetailResponse>(
-        `/api/v1/pools/${encodeURIComponent(pool!)}/objsets/${encodeURIComponent(objsetId!)}/objects/${encodeURIComponent(objId!)}`
+      unwrap<ObjectDetailResponse>(
+        apiClient.GET('/api/v1/pools/{pool}/objsets/{objset_id}/objects/{obj_id}', {
+          params: {
+            path: { pool: pool!, objset_id: objsetId!, obj_id: objId! },
+          },
+        })
       ),
     enabled: Boolean(pool && objsetId !== undefined && objId !== undefined),
   });
@@ -156,8 +183,13 @@ export function useResolvePath(
   return useQuery({
     queryKey: ['resolve-path', pool ?? '', objsetId ?? '', path ?? ''],
     queryFn: () =>
-      apiFetch<PathResolveResponse>(
-        `/api/v1/pools/${encodeURIComponent(pool!)}/objsets/${encodeURIComponent(objsetId!)}/resolve?path=${encodeURIComponent(path!)}`
+      unwrap<PathResolveResponse>(
+        apiClient.GET('/api/v1/pools/{pool}/objsets/{objset_id}/resolve', {
+          params: {
+            path: { pool: pool!, objset_id: objsetId! },
+            query: { path: path! },
+          },
+        })
       ),
     enabled: Boolean(pool && objsetId !== undefined && path !== undefined && path.length > 0),
     retry: false,
@@ -168,7 +200,13 @@ export function useLabels(path: string | undefined) {
   return useQuery({
     queryKey: ['labels', path ?? ''],
     queryFn: () =>
-      apiFetch<LabelInspection>(`/api/v1/labels?path=${encodeURIComponent(path!)}`),
+      unwrap<LabelInspection>(
+        apiClient.GET('/api/v1/labels', {
+          params: {
+            query: { path: path! },
+          },
+        })
+      ),
     enabled: Boolean(path && path.trim().length > 0),
   });
 }
@@ -186,14 +224,6 @@ export function useObjectBlocks(
     enabled?: boolean;
   } = {}
 ) {
-  const params = new URLSearchParams();
-  if (opts.level !== undefined) params.set('level', String(opts.level));
-  if (opts.blkid !== undefined) params.set('blkid', opts.blkid);
-  if (opts.offset !== undefined && opts.offset > 0) params.set('offset', String(opts.offset));
-  if (opts.limit !== undefined) params.set('limit', String(opts.limit));
-  if (opts.includeHoles) params.set('include_holes', 'true');
-  const qs = params.toString() ? `?${params.toString()}` : '';
-
   return useQuery({
     queryKey: [
       'object-blocks',
@@ -207,8 +237,19 @@ export function useObjectBlocks(
       Boolean(opts.includeHoles),
     ],
     queryFn: () =>
-      apiFetch<ObjectBlocksResponse>(
-        `/api/v1/pools/${encodeURIComponent(pool!)}/objsets/${encodeURIComponent(objsetId!)}/objects/${encodeURIComponent(objId!)}/blocks${qs}`
+      unwrap<ObjectBlocksResponse>(
+        apiClient.GET('/api/v1/pools/{pool}/objsets/{objset_id}/objects/{obj_id}/blocks', {
+          params: {
+            path: { pool: pool!, objset_id: objsetId!, obj_id: objId! },
+            query: {
+              level: opts.level,
+              blkid: opts.blkid,
+              offset: opts.offset !== undefined && opts.offset > 0 ? opts.offset : undefined,
+              limit: opts.limit,
+              include_holes: opts.includeHoles ? true : undefined,
+            },
+          },
+        })
       ),
     enabled:
       (opts.enabled ?? true) &&
@@ -223,12 +264,11 @@ export function useBlockRead(
   return useQuery({
     queryKey: ['block-read', pool ?? '', req],
     queryFn: () =>
-      apiFetch<BlockReadResponse>(
-        `/api/v1/pools/${encodeURIComponent(pool!)}/blocks/read`,
-        {
-          method: 'POST',
-          body: JSON.stringify(req),
-        }
+      unwrap<BlockReadResponse>(
+        apiClient.POST('/api/v1/pools/{pool}/blocks/read', {
+          params: { path: { pool: pool! } },
+          body: req!,
+        })
       ),
     enabled: Boolean(pool && req),
     retry: false,
@@ -249,23 +289,6 @@ export interface SpacemapQueryOpts {
   enabled?: boolean;
 }
 
-function buildSpacemapSearchParams(opts: SpacemapQueryOpts): string {
-  const params = new URLSearchParams();
-  if (opts.offset !== undefined && opts.offset > 0) params.set('offset', String(opts.offset));
-  if (opts.limit !== undefined) params.set('limit', String(opts.limit));
-  if (opts.op && opts.op !== 'all') params.set('op', opts.op);
-  if (opts.txg && opts.txg.trim()) params.set('txg', opts.txg.trim());
-  if (opts.minTxg && opts.minTxg.trim()) params.set('min_txg', opts.minTxg.trim());
-  if (opts.maxTxg && opts.maxTxg.trim()) params.set('max_txg', opts.maxTxg.trim());
-  if (opts.includeRangeTree !== undefined) {
-    params.set('include_range_tree', opts.includeRangeTree ? 'true' : 'false');
-  }
-  if (opts.vdevId && opts.vdevId.trim()) params.set('vdev_id', opts.vdevId.trim());
-  if (opts.metaslabId && opts.metaslabId.trim()) params.set('metaslab_id', opts.metaslabId.trim());
-  if (opts.onlyValid) params.set('only_valid', 'true');
-  return params.toString() ? `?${params.toString()}` : '';
-}
-
 export function useVdevMetaslabs(
   pool: string | undefined,
   vdevId: string | undefined
@@ -273,8 +296,10 @@ export function useVdevMetaslabs(
   return useQuery({
     queryKey: ['vdev-metaslabs', pool ?? '', vdevId ?? ''],
     queryFn: () =>
-      apiFetch<VdevMetaslabsResponse>(
-        `/api/v1/pools/${encodeURIComponent(pool!)}/vdevs/${encodeURIComponent(vdevId!)}/metaslabs`
+      unwrap<VdevMetaslabsResponse>(
+        apiClient.GET('/api/v1/pools/{pool}/vdevs/{vdev_id}/metaslabs', {
+          params: { path: { pool: pool!, vdev_id: vdevId! } },
+        })
       ),
     enabled: Boolean(pool && vdevId !== undefined && vdevId !== ''),
   });
@@ -286,7 +311,6 @@ export function useMetaslabSpacemap(
   msId: string | undefined,
   opts: SpacemapQueryOpts = {}
 ) {
-  const qs = buildSpacemapSearchParams(opts);
   return useQuery({
     queryKey: [
       'metaslab-spacemap',
@@ -302,8 +326,21 @@ export function useMetaslabSpacemap(
       opts.includeRangeTree ?? true,
     ],
     queryFn: () =>
-      apiFetch<MetaslabSpacemapResponse>(
-        `/api/v1/pools/${encodeURIComponent(pool!)}/vdevs/${encodeURIComponent(vdevId!)}/metaslabs/${encodeURIComponent(msId!)}/spacemap${qs}`
+      unwrap<MetaslabSpacemapResponse>(
+        apiClient.GET('/api/v1/pools/{pool}/vdevs/{vdev_id}/metaslabs/{ms_id}/spacemap', {
+          params: {
+            path: { pool: pool!, vdev_id: vdevId!, ms_id: msId! },
+            query: {
+              offset: opts.offset !== undefined && opts.offset > 0 ? opts.offset : undefined,
+              limit: opts.limit,
+              op: opts.op && opts.op !== 'all' ? opts.op : undefined,
+              txg: opts.txg?.trim() || undefined,
+              min_txg: opts.minTxg?.trim() || undefined,
+              max_txg: opts.maxTxg?.trim() || undefined,
+              include_range_tree: opts.includeRangeTree,
+            },
+          },
+        })
       ),
     enabled:
       (opts.enabled ?? true) &&
@@ -315,8 +352,10 @@ export function usePoolLogSpacemaps(pool: string | undefined) {
   return useQuery({
     queryKey: ['pool-log-spacemaps', pool ?? ''],
     queryFn: () =>
-      apiFetch<PoolLogSpacemapsResponse>(
-        `/api/v1/pools/${encodeURIComponent(pool!)}/log-spacemaps`
+      unwrap<PoolLogSpacemapsResponse>(
+        apiClient.GET('/api/v1/pools/{pool}/log-spacemaps', {
+          params: { path: { pool: pool! } },
+        })
       ),
     enabled: Boolean(pool),
   });
@@ -327,7 +366,6 @@ export function useLogSpacemapEntries(
   smObj: string | undefined,
   opts: SpacemapQueryOpts = {}
 ) {
-  const qs = buildSpacemapSearchParams(opts);
   return useQuery({
     queryKey: [
       'log-spacemap-entries',
@@ -344,8 +382,23 @@ export function useLogSpacemapEntries(
       Boolean(opts.onlyValid),
     ],
     queryFn: () =>
-      apiFetch<LogSpacemapEntriesResponse>(
-        `/api/v1/pools/${encodeURIComponent(pool!)}/log-spacemaps/${encodeURIComponent(smObj!)}${qs}`
+      unwrap<LogSpacemapEntriesResponse>(
+        apiClient.GET('/api/v1/pools/{pool}/log-spacemaps/{sm_obj}', {
+          params: {
+            path: { pool: pool!, sm_obj: smObj! },
+            query: {
+              offset: opts.offset !== undefined && opts.offset > 0 ? opts.offset : undefined,
+              limit: opts.limit,
+              op: opts.op && opts.op !== 'all' ? opts.op : undefined,
+              txg: opts.txg?.trim() || undefined,
+              min_txg: opts.minTxg?.trim() || undefined,
+              max_txg: opts.maxTxg?.trim() || undefined,
+              vdev_id: opts.vdevId?.trim() || undefined,
+              metaslab_id: opts.metaslabId?.trim() || undefined,
+              only_valid: opts.onlyValid ? true : undefined,
+            },
+          },
+        })
       ),
     enabled: (opts.enabled ?? true) && Boolean(pool && smObj !== undefined && smObj !== ''),
   });

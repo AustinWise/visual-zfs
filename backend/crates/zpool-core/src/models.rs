@@ -1,8 +1,9 @@
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Decoded Data Virtual Address (DVA) inside a `blkptr_t`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct DvaInfo {
     pub vdev: String,
     pub offset: String,
@@ -14,7 +15,7 @@ pub struct DvaInfo {
 }
 
 /// Decoded ZFS `blkptr_t` structure.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct BlkptrInfo {
     pub is_hole: bool,
     pub is_embedded: bool,
@@ -41,7 +42,7 @@ pub struct BlkptrInfo {
 }
 
 /// Decoded ZFS `uberblock_t` (either active SPA uberblock or a label ring slot).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct UberblockInfo {
     pub slot: u32,
     pub valid: bool,
@@ -62,7 +63,7 @@ pub struct UberblockInfo {
 }
 
 /// Pool summary returned by `GET /api/v1/pools/{pool}/summary` and `POST /api/v1/pools/open`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PoolSummary {
     pub name: String,
     pub guid: String,
@@ -80,7 +81,7 @@ pub struct PoolSummary {
 }
 
 /// A discovered pool entry returned by `GET /api/v1/pools`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct DiscoveredPool {
     pub name: String,
     pub guid: String,
@@ -96,14 +97,14 @@ pub struct DiscoveredPool {
     pub config: Value,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PoolListResponse {
     pub pools: Vec<DiscoveredPool>,
     pub image_dirs: Vec<String>,
     pub allow_host_devices: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct VdevNode {
     pub id: String,
     pub guid: String,
@@ -139,7 +140,7 @@ pub struct VdevNode {
     pub children: Vec<VdevNode>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct VdevTreeResponse {
     pub pool: String,
     pub guid: String,
@@ -149,7 +150,7 @@ pub struct VdevTreeResponse {
     pub config: Value,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct VdevLabelInfo {
     pub index: u32,
     pub offset: String,
@@ -160,7 +161,7 @@ pub struct VdevLabelInfo {
     pub uberblocks: Vec<UberblockInfo>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct LabelInspection {
     pub path: String,
     pub file_size: String,
@@ -187,7 +188,7 @@ pub fn pool_state_name(state: u64) -> &'static str {
 }
 
 /// Summary of the Meta Object Set (MOS, objset 0).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct MosSummary {
     pub id: String,
     pub name: String,
@@ -205,7 +206,7 @@ pub struct MosSummary {
     pub rootbp: BlkptrInfo,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct UsedBreakdown {
     pub head: String,
     pub snap: String,
@@ -214,13 +215,13 @@ pub struct UsedBreakdown {
     pub refrsrv: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct CloneRef {
     pub id: String,
     pub name: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct BookmarkInfo {
     pub name: String,
     pub full_name: String,
@@ -236,7 +237,7 @@ pub struct BookmarkInfo {
     pub ivset_guid: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct DatasetInfo {
     pub id: String,
     pub name: String,
@@ -272,7 +273,7 @@ pub struct DatasetInfo {
     pub rootbp: BlkptrInfo,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct DslDirNode {
     pub id: String,
     pub name: String,
@@ -301,7 +302,7 @@ pub struct DslDirNode {
     pub children: Vec<DslDirNode>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PoolFeatureInfo {
     pub name: String,
     pub guid: String,
@@ -315,7 +316,7 @@ pub struct PoolFeatureInfo {
     pub activate_on_enable: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PoolDatasetsResponse {
     pub pool: String,
     pub guid: String,
@@ -324,7 +325,7 @@ pub struct PoolDatasetsResponse {
     pub features: Vec<PoolFeatureInfo>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ObjsetSummary {
     pub id: String,
     pub name: String,
@@ -345,7 +346,7 @@ pub struct ObjsetSummary {
     pub rootbp: BlkptrInfo,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct DnodeSummary {
     pub id: String,
     pub display_id: String,
@@ -384,7 +385,7 @@ pub struct DnodeSummary {
     pub max_birth_txg: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct DslDirBonus {
     pub creation_time: String,
     pub head_dataset_obj: String,
@@ -404,7 +405,7 @@ pub struct DslDirBonus {
     pub used_breakdown: UsedBreakdown,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct DslDatasetBonus {
     pub has_objset: bool,
     pub dir_obj: String,
@@ -430,13 +431,13 @@ pub struct DslDatasetBonus {
     pub bp: BlkptrInfo,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct SaTimestamp {
     pub sec: String,
     pub nsec: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct SaXattrEntry {
     pub name: String,
     pub size: usize,
@@ -446,7 +447,7 @@ pub struct SaXattrEntry {
     pub truncated: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct SaAttrEntry {
     pub attr_num: u16,
     pub name: String,
@@ -460,7 +461,7 @@ pub struct SaAttrEntry {
     pub raw_truncated: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SaBonus {
     pub magic: String,
     pub layout_num: String,
@@ -506,7 +507,7 @@ pub struct SaBonus {
     pub attributes: Vec<SaAttrEntry>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ZapStats {
     pub is_microzap: bool,
     pub block_size: String,
@@ -522,7 +523,7 @@ pub struct ZapStats {
     pub salt: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ZapEntry {
     pub key: String,
     pub is_uint64_key: bool,
@@ -537,7 +538,7 @@ pub struct ZapEntry {
     pub link_obj_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ZplDirEntry {
     pub name: String,
     pub object_id: String,
@@ -546,7 +547,7 @@ pub struct ZplDirEntry {
     pub raw_hex: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SaAttrRegEntry {
     pub name: String,
     pub raw_hex: String,
@@ -555,13 +556,13 @@ pub struct SaAttrRegEntry {
     pub byteswap: u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SaAttrLayoutEntry {
     pub layout_id: String,
     pub attrs: Vec<u16>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ObjectPayload {
     Zap {
@@ -632,7 +633,7 @@ pub enum ObjectPayload {
     None,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct DnodeDetail {
     #[serde(flatten)]
     pub summary: DnodeSummary,
@@ -645,7 +646,7 @@ pub struct DnodeDetail {
     pub payload: ObjectPayload,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct BlockTreeParent {
     pub level: u8,
     pub blkid: String,
@@ -654,7 +655,7 @@ pub struct BlockTreeParent {
     pub bp: BlkptrInfo,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct BlockTreeEntry {
     pub index: u32,
     pub level: u8,
@@ -665,7 +666,7 @@ pub struct BlockTreeEntry {
     pub bp: BlkptrInfo,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ObjectBlocksResponse {
     pub objset_id: String,
     pub object_id: String,
@@ -688,7 +689,7 @@ pub struct ObjectBlocksResponse {
     pub next_offset: Option<u32>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct BlockVdevRef {
     pub id: String,
     #[serde(rename = "type")]
@@ -696,13 +697,13 @@ pub struct BlockVdevRef {
     pub path: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ComputedChecksum {
     pub algorithm: String,
     pub value: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct BlockChecksumStatus {
     pub algorithm: String,
     pub expected: Option<String>,
@@ -712,13 +713,13 @@ pub struct BlockChecksumStatus {
     pub computed_all: Vec<ComputedChecksum>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct IndirectBlkptrEntry {
     pub index: usize,
     pub bp: BlkptrInfo,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct BlockReadResponse {
     pub source: String,
     pub spec: String,
@@ -775,7 +776,7 @@ pub struct ReadDvaBlockParams {
     pub view_len: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ObjectListResponse {
     pub objset: ObjsetSummary,
     pub special_objects: Vec<DnodeSummary>,
@@ -786,13 +787,13 @@ pub struct ObjectListResponse {
     pub type_filter: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ObjectDetailResponse {
     pub objset: ObjsetSummary,
     pub object: DnodeDetail,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PathStep {
     pub name: String,
     pub object_id: String,
@@ -800,7 +801,7 @@ pub struct PathStep {
     pub type_name: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PathResolveResponse {
     pub objset: ObjsetSummary,
     pub input_path: String,
@@ -922,7 +923,7 @@ pub fn parse_zdb_block_spec(spec: &str) -> Result<ReadDvaBlockParams, crate::err
 
 /// Single power-of-2 bucket in a ZFS space map or range tree histogram.
 /// Represents free segments with size in `[2^shift, 2^(shift+1))` bytes.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 pub struct HistogramBucket {
     pub shift: u8,
     pub min_bytes: String,
@@ -930,7 +931,7 @@ pub struct HistogramBucket {
     pub count: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct MetaslabGroupInfo {
     pub class_name: String,
     pub aliquot: String,
@@ -946,7 +947,7 @@ pub struct MetaslabGroupInfo {
     pub class_histogram: Vec<HistogramBucket>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct MetaslabSummary {
     pub id: String,
     pub offset: String,
@@ -970,7 +971,7 @@ pub struct MetaslabSummary {
     pub on_disk_histogram: Vec<HistogramBucket>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct LogSpacemapSummary {
     pub sm_object: String,
     pub txg: String,
@@ -988,7 +989,7 @@ pub struct LogSpacemapSummary {
     pub free_entries: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct VdevMetaslabsResponse {
     pub pool: String,
     pub vdev_id: String,
@@ -1015,7 +1016,7 @@ pub struct VdevMetaslabsResponse {
     pub log_spacemap_valid_entries: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct MetaslabRangeTreeStats {
     pub segments: String,
     pub largest_allocatable: String,
@@ -1024,7 +1025,7 @@ pub struct MetaslabRangeTreeStats {
     pub in_memory_histogram: Vec<HistogramBucket>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SpaceMapEntry {
     pub index: String,
     pub op: String,
@@ -1041,7 +1042,7 @@ pub struct SpaceMapEntry {
     pub is_obsolete: Option<bool>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct MetaslabSpacemapResponse {
     pub pool: String,
     pub vdev_id: String,
@@ -1072,7 +1073,7 @@ pub struct MetaslabSpacemapResponse {
     pub entries: Vec<SpaceMapEntry>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PoolLogSpacemapsResponse {
     pub pool: String,
     pub feature_active: bool,
@@ -1082,7 +1083,7 @@ pub struct PoolLogSpacemapsResponse {
     pub obsolete_entries: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct LogSpacemapEntriesResponse {
     pub pool: String,
     pub sm_object: String,

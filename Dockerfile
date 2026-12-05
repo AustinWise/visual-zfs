@@ -50,19 +50,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libnvpair3linux \
         libzfs7linux \
         libzpool7linux \
+        nginx \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
 COPY --from=backend-builder /src/backend/target/release/visual-zfs-server /usr/local/bin/visual-zfs-server
 COPY --from=frontend-builder /src/frontend/dist /app/static
+COPY docker/nginx.conf.template /etc/visual-zfs/nginx.conf.template
+COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 
 USER ubuntu:ubuntu
 
-ENV HOST=0.0.0.0 \
-    PORT=8080 \
+ENV PORT=8080 \
+    BACKEND_PORT=3000 \
     RUST_LOG=info
 
 EXPOSE 8080
 
-ENTRYPOINT ["/usr/local/bin/visual-zfs-server", "--static-dir", "/app/static"]
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
