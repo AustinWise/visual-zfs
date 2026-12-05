@@ -1,5 +1,3 @@
-mod api;
-
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,11 +17,11 @@ use zpool_core::{
     parse_object_id, parse_u64_flexible, parse_zdb_block_spec,
 };
 
-use crate::api::{
+use api::{
     BlockReadBody, ClosePoolResponse, HealthResponse, LabelsQuery, ListObjectsQuery,
     LogSpacemapPath, LogSpacemapQuery, MetaslabPath, MetaslabSpacemapQuery, ObjectBlocksQuery,
     ObjectPath, ObjsetPath, OpenPoolBody, PoolPath, PoolSourceQuery, ResolvePathQuery, VdevPath,
-    VisualZfsApi, openapi_json, visual_zfs_api_mod,
+    VisualZfsApi, visual_zfs_api_mod,
 };
 
 #[derive(Clone)]
@@ -678,14 +676,6 @@ struct Cli {
     /// Allow opening pools from host device paths outside image directories
     #[arg(long)]
     allow_host_devices: bool,
-
-    /// Write the generated OpenAPI 3.0.3 JSON specification to PATH and exit
-    #[arg(long, value_name = "PATH")]
-    write_openapi: Option<PathBuf>,
-
-    /// Print the generated OpenAPI 3.0.3 JSON specification to stdout and exit
-    #[arg(long)]
-    print_openapi: bool,
 }
 
 fn resolve_bind_addr(cli: &Cli) -> SocketAddr {
@@ -782,21 +772,6 @@ fn build_config(cli: Cli, log: &slog::Logger) -> (SocketAddr, PoolManagerConfig)
 async fn main() {
     let cli = Cli::parse();
 
-    if cli.print_openapi || cli.write_openapi.is_some() {
-        let spec = openapi_json().expect("failed to generate OpenAPI specification");
-        if let Some(out_path) = &cli.write_openapi {
-            if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-                std::fs::create_dir_all(parent)
-                    .expect("failed to create parent directory for OpenAPI output");
-            }
-            std::fs::write(out_path, &spec).expect("failed to write OpenAPI specification");
-        }
-        if cli.print_openapi {
-            print!("{spec}");
-        }
-        return;
-    }
-
     let log = build_logger();
     let (bind_addr, cfg) = build_config(cli, &log);
 
@@ -870,32 +845,6 @@ async fn shutdown_signal() {
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    fn openapi_spec_path() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../frontend/openapi.json")
-    }
-
-    #[test]
-    fn openapi_spec_is_up_to_date() {
-        let generated = openapi_json().expect("OpenAPI generation should succeed");
-        let spec_path = openapi_spec_path();
-
-        if std::env::var("UPDATE_OPENAPI").is_ok() {
-            std::fs::write(&spec_path, &generated).expect("should write frontend/openapi.json");
-            return;
-        }
-
-        let existing = std::fs::read_to_string(&spec_path).unwrap_or_else(|e| {
-            panic!(
-                "missing OpenAPI spec at {} ({e}); regenerate with `npm --prefix frontend run sync:api`",
-                spec_path.display()
-            )
-        });
-        assert_eq!(
-            existing, generated,
-            "frontend/openapi.json is out of sync with the Dropshot API; regenerate with `npm --prefix frontend run sync:api`"
-        );
-    }
 
     async fn raw_http_request(addr: SocketAddr, req: &str) -> (u16, String) {
         let mut stream = tokio::net::TcpStream::connect(addr)

@@ -8,12 +8,12 @@ name = "visual-zfs-server"
 path = "src/main.rs"
 
 [dependencies]
+api = { path = "../api" }
 clap.workspace = true
 dropshot.workspace = true
-schemars.workspace = true
-semver.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 slog.workspace = true
 tokio.workspace = true
 zpool-core = { path = "../zpool-core" }
+
+[dev-dependencies]
+serde_json.workspace = true

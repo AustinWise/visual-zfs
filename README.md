@@ -31,7 +31,9 @@ Visual ZFS is structured as a two-tier local web application:
                                    │ HTTP/JSON + SSE (/api/v1/...)
 ┌──────────────────────────────────▼───────────────────────────────────┐
 │                   Rust Backend (Cargo Workspace)                     │
-│  crates/server      – Dropshot HTTP/OpenAPI REST server              │
+│  crates/server      – Dropshot HTTP REST server                      │
+│  crates/api         – Dropshot API trait & request/response types    │
+│  crates/openapi     – OpenAPI spec generator & drift-check CLI       │
 │  crates/zpool-core  – Safe Rust domain types, PoolManager, worker    │
 │  crates/zpool-sys   – build.rs + thin C shim + raw FFI declarations  │
 └──────────────────────────────────┬───────────────────────────────────┘
@@ -81,12 +83,14 @@ visual-zfs/
 ├── backend/
 │   ├── Cargo.toml                  # Rust workspace
 │   └── crates/
+│       ├── api/                    # Dropshot API trait & request/response types
+│       ├── openapi/                # OpenAPI 3.0.3 spec generator & drift-check CLI
 │       ├── zpool-sys/              # build.rs + C shim (csrc/) + unsafe FFI bindings
 │       ├── zpool-core/             # Safe Rust wrappers, domain models, PoolManager
-│       └── server/                 # Dropshot OpenAPI REST server
+│       └── server/                 # Dropshot HTTP REST server
 ├── docker/                         # Nginx config template + single-container entrypoint
 ├── frontend/
-│   ├── openapi.json                # Generated OpenAPI 3.0.3 spec (enforced by cargo test)
+│   ├── openapi.json                # Generated OpenAPI 3.0.3 spec (checked via crates/openapi)
 │   ├── package.json                # React 19, TypeScript, Vite, openapi-fetch, TanStack Query
 │   └── src/
 │       ├── api/                    # Generated schema.d.ts + typed openapi-fetch client & hooks
@@ -152,13 +156,17 @@ Core endpoints:
 
 ## OpenAPI & TypeScript Client Generation
 
-The Rust server (`crates/server`) defines all routes via Oxide's **`dropshot`** (`#[dropshot::api_description]`) and `schemars::JsonSchema` derives on `zpool-core` models. After modifying backend routes or API structs, regenerate `frontend/openapi.json` and `frontend/src/api/schema.d.ts` with:
+The Rust API definition (`crates/api`) declares all routes via Oxide's **`dropshot`** (`#[dropshot::api_description]`) and `schemars::JsonSchema` derives on `zpool-core` models, while `crates/openapi` (`visual-zfs-openapi`) generates and validates the OpenAPI spec. After modifying backend routes or API structs, regenerate `frontend/openapi.json` and `frontend/src/api/schema.d.ts` with:
 
 ```bash
 npm --prefix frontend run sync:api
 ```
 
-`cargo test` runs `openapi_spec_is_up_to_date` to ensure `frontend/openapi.json` never drifts from the Rust server.
+To verify that `frontend/openapi.json` is up to date with the Rust API definition (exiting non-zero on drift), run:
+
+```bash
+cargo run --manifest-path backend/Cargo.toml -p openapi -- --check frontend/openapi.json
+```
 
 ---
 

@@ -1,0 +1,10 @@
+[package]
+name = "api"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+dropshot.workspace = true
+schemars.workspace = true
+serde.workspace = true
+zpool-core = { path = "../zpool-core" }

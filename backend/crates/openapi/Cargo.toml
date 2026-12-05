@@ -1,0 +1,14 @@
+[package]
+name = "openapi"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "visual-zfs-openapi"
+path = "src/main.rs"
+
+[dependencies]
+api = { path = "../api" }
+clap.workspace = true
+semver.workspace = true
+serde_json.workspace = true
