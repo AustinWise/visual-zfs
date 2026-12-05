@@ -18,10 +18,9 @@ use zpool_core::{
 };
 
 use api::{
-    BlockReadBody, ClosePoolResponse, HealthResponse, LabelsQuery, ListObjectsQuery,
-    LogSpacemapPath, LogSpacemapQuery, MetaslabPath, MetaslabSpacemapQuery, ObjectBlocksQuery,
-    ObjectPath, ObjsetPath, OpenPoolBody, PoolPath, PoolSourceQuery, ResolvePathQuery, VdevPath,
-    VisualZfsApi, visual_zfs_api_mod,
+    BlockReadBody, HealthResponse, LabelsQuery, ListObjectsQuery, LogSpacemapPath,
+    LogSpacemapQuery, MetaslabPath, MetaslabSpacemapQuery, ObjectBlocksQuery, ObjectPath,
+    ObjsetPath, PoolPath, ResolvePathQuery, VdevPath, VisualZfsApi, visual_zfs_api_mod,
 };
 
 #[derive(Clone)]
@@ -134,76 +133,39 @@ impl VisualZfsApi for ServerImpl {
 
     async fn list_pools(
         rqctx: RequestContext<Self::Context>,
-        query: Query<PoolSourceQuery>,
     ) -> Result<HttpResponseOk<PoolListResponse>, HttpError> {
-        let query = query.into_inner();
         let manager = Arc::clone(&rqctx.context().manager);
-        let res =
-            run_blocking(move || manager.list_pools(query.search_dir, query.cachefile)).await?;
+        let res = run_blocking(move || manager.list_pools()).await?;
         Ok(HttpResponseOk(res))
-    }
-
-    async fn open_pool(
-        rqctx: RequestContext<Self::Context>,
-        body: TypedBody<OpenPoolBody>,
-    ) -> Result<HttpResponseOk<PoolSummary>, HttpError> {
-        let body = body.into_inner();
-        let manager = Arc::clone(&rqctx.context().manager);
-        let res =
-            run_blocking(move || manager.open_pool(body.name, body.search_dir, body.cachefile))
-                .await?;
-        Ok(HttpResponseOk(res))
-    }
-
-    async fn close_pool(
-        rqctx: RequestContext<Self::Context>,
-        path: Path<PoolPath>,
-    ) -> Result<HttpResponseOk<ClosePoolResponse>, HttpError> {
-        let pool = path.into_inner().pool;
-        let manager = Arc::clone(&rqctx.context().manager);
-        let pool_clone = pool.clone();
-        let closed = run_blocking(move || manager.close_pool(pool_clone)).await?;
-        Ok(HttpResponseOk(ClosePoolResponse { pool, closed }))
     }
 
     async fn get_pool_summary(
         rqctx: RequestContext<Self::Context>,
         path: Path<PoolPath>,
-        query: Query<PoolSourceQuery>,
     ) -> Result<HttpResponseOk<PoolSummary>, HttpError> {
         let pool = path.into_inner().pool;
-        let query = query.into_inner();
         let manager = Arc::clone(&rqctx.context().manager);
-        let res =
-            run_blocking(move || manager.get_summary(pool, query.search_dir, query.cachefile))
-                .await?;
+        let res = run_blocking(move || manager.get_summary(pool)).await?;
         Ok(HttpResponseOk(res))
     }
 
     async fn get_pool_vdevs(
         rqctx: RequestContext<Self::Context>,
         path: Path<PoolPath>,
-        query: Query<PoolSourceQuery>,
     ) -> Result<HttpResponseOk<VdevTreeResponse>, HttpError> {
         let pool = path.into_inner().pool;
-        let query = query.into_inner();
         let manager = Arc::clone(&rqctx.context().manager);
-        let res = run_blocking(move || manager.get_vdevs(pool, query.search_dir, query.cachefile))
-            .await?;
+        let res = run_blocking(move || manager.get_vdevs(pool)).await?;
         Ok(HttpResponseOk(res))
     }
 
     async fn get_pool_datasets(
         rqctx: RequestContext<Self::Context>,
         path: Path<PoolPath>,
-        query: Query<PoolSourceQuery>,
     ) -> Result<HttpResponseOk<PoolDatasetsResponse>, HttpError> {
         let pool = path.into_inner().pool;
-        let query = query.into_inner();
         let manager = Arc::clone(&rqctx.context().manager);
-        let res =
-            run_blocking(move || manager.get_datasets(pool, query.search_dir, query.cachefile))
-                .await?;
+        let res = run_blocking(move || manager.get_datasets(pool)).await?;
         Ok(HttpResponseOk(res))
     }
 
@@ -239,15 +201,7 @@ impl VisualZfsApi for ServerImpl {
         let limit = query.limit.unwrap_or(100);
         let manager = Arc::clone(&rqctx.context().manager);
         let res = run_blocking(move || {
-            manager.list_objects(
-                pool,
-                objset_id,
-                after,
-                limit,
-                query.obj_type,
-                query.search_dir,
-                query.cachefile,
-            )
+            manager.list_objects(pool, objset_id, after, limit, query.obj_type)
         })
         .await?;
         Ok(HttpResponseOk(res))
@@ -256,14 +210,12 @@ impl VisualZfsApi for ServerImpl {
     async fn get_objset_object(
         rqctx: RequestContext<Self::Context>,
         path: Path<ObjectPath>,
-        query: Query<PoolSourceQuery>,
     ) -> Result<HttpResponseOk<ObjectDetailResponse>, HttpError> {
         let ObjectPath {
             pool,
             objset_id: objset_id_str,
             obj_id: obj_id_str,
         } = path.into_inner();
-        let query = query.into_inner();
 
         let objset_id = objset_id_str.trim().parse::<u64>().map_err(|_| {
             zpool_err_to_http(ZpoolError::InvalidInput(format!(
@@ -272,10 +224,7 @@ impl VisualZfsApi for ServerImpl {
         })?;
         let obj_id = parse_object_id(&obj_id_str).map_err(zpool_err_to_http)?;
         let manager = Arc::clone(&rqctx.context().manager);
-        let res = run_blocking(move || {
-            manager.get_object(pool, objset_id, obj_id, query.search_dir, query.cachefile)
-        })
-        .await?;
+        let res = run_blocking(move || manager.get_object(pool, objset_id, obj_id)).await?;
         Ok(HttpResponseOk(res))
     }
 
@@ -328,8 +277,6 @@ impl VisualZfsApi for ServerImpl {
                 offset,
                 limit,
                 include_holes,
-                query.search_dir,
-                query.cachefile,
             )
         })
         .await?;
@@ -353,16 +300,7 @@ impl VisualZfsApi for ServerImpl {
             )))
         })?;
         let manager = Arc::clone(&rqctx.context().manager);
-        let res = run_blocking(move || {
-            manager.resolve_path(
-                pool,
-                objset_id,
-                query.path,
-                query.search_dir,
-                query.cachefile,
-            )
-        })
-        .await?;
+        let res = run_blocking(move || manager.resolve_path(pool, objset_id, query.path)).await?;
         Ok(HttpResponseOk(res))
     }
 
@@ -414,10 +352,7 @@ impl VisualZfsApi for ServerImpl {
                 view_offset,
                 view_len,
             };
-            let res = run_blocking(move || {
-                manager.read_object_block(pool, params, body.search_dir, body.cachefile)
-            })
-            .await?;
+            let res = run_blocking(move || manager.read_object_block(pool, params)).await?;
             return Ok(HttpResponseOk(res));
         }
 
@@ -520,23 +455,18 @@ impl VisualZfsApi for ServerImpl {
         params.view_offset = view_offset;
         params.view_len = view_len;
 
-        let res = run_blocking(move || {
-            manager.read_dva_block(pool, params, body.search_dir, body.cachefile)
-        })
-        .await?;
+        let res = run_blocking(move || manager.read_dva_block(pool, params)).await?;
         Ok(HttpResponseOk(res))
     }
 
     async fn get_vdev_metaslabs(
         rqctx: RequestContext<Self::Context>,
         path: Path<VdevPath>,
-        query: Query<PoolSourceQuery>,
     ) -> Result<HttpResponseOk<VdevMetaslabsResponse>, HttpError> {
         let VdevPath {
             pool,
             vdev_id: vdev_id_str,
         } = path.into_inner();
-        let query = query.into_inner();
 
         let vdev_id = vdev_id_str.trim().parse::<u64>().map_err(|_| {
             zpool_err_to_http(ZpoolError::InvalidInput(format!(
@@ -544,10 +474,7 @@ impl VisualZfsApi for ServerImpl {
             )))
         })?;
         let manager = Arc::clone(&rqctx.context().manager);
-        let res = run_blocking(move || {
-            manager.get_vdev_metaslabs(pool, vdev_id, query.search_dir, query.cachefile)
-        })
-        .await?;
+        let res = run_blocking(move || manager.get_vdev_metaslabs(pool, vdev_id)).await?;
         Ok(HttpResponseOk(res))
     }
 
@@ -575,32 +502,18 @@ impl VisualZfsApi for ServerImpl {
         })?;
         let params = build_metaslab_spacemap_params(&query)?;
         let manager = Arc::clone(&rqctx.context().manager);
-        let res = run_blocking(move || {
-            manager.get_metaslab_spacemap(
-                pool,
-                vdev_id,
-                ms_id,
-                params,
-                query.search_dir,
-                query.cachefile,
-            )
-        })
-        .await?;
+        let res = run_blocking(move || manager.get_metaslab_spacemap(pool, vdev_id, ms_id, params))
+            .await?;
         Ok(HttpResponseOk(res))
     }
 
     async fn get_pool_log_spacemaps(
         rqctx: RequestContext<Self::Context>,
         path: Path<PoolPath>,
-        query: Query<PoolSourceQuery>,
     ) -> Result<HttpResponseOk<PoolLogSpacemapsResponse>, HttpError> {
         let pool = path.into_inner().pool;
-        let query = query.into_inner();
         let manager = Arc::clone(&rqctx.context().manager);
-        let res = run_blocking(move || {
-            manager.get_log_spacemaps(pool, query.search_dir, query.cachefile)
-        })
-        .await?;
+        let res = run_blocking(move || manager.get_log_spacemaps(pool)).await?;
         Ok(HttpResponseOk(res))
     }
 
@@ -622,16 +535,8 @@ impl VisualZfsApi for ServerImpl {
         })?;
         let params = build_log_spacemap_params(&query)?;
         let manager = Arc::clone(&rqctx.context().manager);
-        let res = run_blocking(move || {
-            manager.get_log_spacemap_entries(
-                pool,
-                sm_obj,
-                params,
-                query.search_dir,
-                query.cachefile,
-            )
-        })
-        .await?;
+        let res =
+            run_blocking(move || manager.get_log_spacemap_entries(pool, sm_obj, params)).await?;
         Ok(HttpResponseOk(res))
     }
 
@@ -784,6 +689,10 @@ async fn main() {
     );
 
     let manager = Arc::new(PoolManager::start(cfg).expect("failed to initialize PoolManager"));
+    if let Ok(loaded) = manager.list_pools() {
+        let names: Vec<String> = loaded.pools.into_iter().map(|p| p.name).collect();
+        slog::info!(log, "loaded pools at startup"; "pools" => ?names);
+    }
     let api = visual_zfs_api_mod::api_description::<ServerImpl>()
         .expect("failed to register Dropshot API endpoints");
 
@@ -918,7 +827,7 @@ mod tests {
         let health: HealthResponse = serde_json::from_str(&body).unwrap();
         assert_eq!(health.status, "ok");
 
-        // 2. GET /api/v1/pools
+        // 2. GET /api/v1/pools lists all pools loaded at startup
         let (status, body) = raw_http_request(
             addr,
             "GET /api/v1/pools HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
@@ -927,10 +836,21 @@ mod tests {
         assert_eq!(status, 200);
         let pools: PoolListResponse = serde_json::from_str(&body).unwrap();
         assert!(pools.pools.iter().any(|p| p.name == "test-pool"));
+        assert!(pools.pools.iter().any(|p| p.name == "many-vdevs"));
 
-        // 3. POST /api/v1/pools
-        let open_payload = r#"{"name":"test-pool"}"#;
+        // 3. GET /api/v1/pools/{pool}/summary works immediately without opening
         let (status, body) = raw_http_request(
+            addr,
+            "GET /api/v1/pools/test-pool/summary HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(status, 200);
+        let summary: PoolSummary = serde_json::from_str(&body).unwrap();
+        assert_eq!(summary.name, "test-pool");
+
+        // 4. Pool load/unload endpoints are no longer exposed
+        let open_payload = r#"{"name":"test-pool"}"#;
+        let (status, _) = raw_http_request(
             addr,
             &format!(
                 "POST /api/v1/pools HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -939,11 +859,16 @@ mod tests {
             ),
         )
         .await;
-        assert_eq!(status, 200);
-        let summary: PoolSummary = serde_json::from_str(&body).unwrap();
-        assert_eq!(summary.name, "test-pool");
+        assert_eq!(status, 405);
 
-        // 4. Error handling returns Dropshot structured error with 400
+        let (status, _) = raw_http_request(
+            addr,
+            "DELETE /api/v1/pools/test-pool HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(status, 404);
+
+        // 5. Error handling returns Dropshot structured error with 400
         let (status, body) = raw_http_request(
             addr,
             "GET /api/v1/pools/test-pool/objsets/not-a-number/objects HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",

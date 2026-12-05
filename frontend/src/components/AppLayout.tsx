@@ -1,57 +1,23 @@
-import { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate, useParams } from 'react-router-dom';
 import {
   Binary,
   Database,
   Disc,
-  FolderOpen,
   FolderTree,
   Grid2x2,
   HardDrive,
   Layers,
   Network,
-  RefreshCw,
   Tag,
-  X,
 } from 'lucide-react';
-import { useClosePool, useOpenPool, usePools } from '../api/client';
+import { usePools } from '../api/client';
 import { DatasetSidebarTree } from './DatasetSidebarTree';
 
 export function AppLayout() {
   const { pool } = useParams<{ pool?: string }>();
   const navigate = useNavigate();
-  const [searchDir, setSearchDir] = useState('');
-  const [cachefile, setCachefile] = useState('');
-  const [showSourceForm, setShowSourceForm] = useState(false);
 
-  const poolsQuery = usePools(searchDir || undefined, cachefile || undefined);
-  const openPool = useOpenPool();
-  const closePool = useClosePool();
-
-  const handleSelectPool = async (
-    name: string,
-    poolSearchDir: string | null,
-    poolCachefile: string | null
-  ) => {
-    try {
-      await openPool.mutateAsync({
-        name,
-        search_dir: poolSearchDir ?? undefined,
-        cachefile: poolCachefile ?? undefined,
-      });
-      navigate(`/pools/${encodeURIComponent(name)}`);
-    } catch {
-      navigate(`/pools/${encodeURIComponent(name)}`);
-    }
-  };
-
-  const handleClosePool = async (e: React.MouseEvent, name: string) => {
-    e.stopPropagation();
-    await closePool.mutateAsync(name);
-    if (pool === name) {
-      navigate('/');
-    }
-  };
+  const poolsQuery = usePools();
 
   return (
     <div className="app-shell">
@@ -70,61 +36,11 @@ export function AppLayout() {
         <div>
           <div className="sidebar-section-title">
             <span>Pools</span>
-            <div style={{ display: 'flex', gap: 4 }}>
-              <button
-                type="button"
-                className="btn btn-sm"
-                title="Configure image dir / cachefile"
-                onClick={() => setShowSourceForm((v) => !v)}
-                style={{ padding: '2px 6px' }}
-              >
-                <FolderOpen size={12} />
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                title="Refresh discovered pools"
-                onClick={() => poolsQuery.refetch()}
-                style={{ padding: '2px 6px' }}
-              >
-                <RefreshCw size={12} />
-              </button>
-            </div>
           </div>
-
-          {showSourceForm && (
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-                marginBottom: 10,
-                padding: 8,
-                borderRadius: 7,
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--border)',
-              }}
-            >
-              <input
-                className="input"
-                placeholder="Image dir (zdb -e -p)"
-                value={searchDir}
-                onChange={(e) => setSearchDir(e.target.value)}
-                style={{ fontSize: 11, padding: '5px 8px' }}
-              />
-              <input
-                className="input"
-                placeholder="Cachefile (e.g. /etc/zfs/zpool.cache)"
-                value={cachefile}
-                onChange={(e) => setCachefile(e.target.value)}
-                style={{ fontSize: 11, padding: '5px 8px' }}
-              />
-            </div>
-          )}
 
           {poolsQuery.isLoading && (
             <div style={{ color: 'var(--text-muted)', fontSize: 12, padding: '4px 2px' }}>
-              Scanning pools…
+              Loading pools…
             </div>
           )}
 
@@ -142,7 +58,7 @@ export function AppLayout() {
                   key={p.name}
                   type="button"
                   className={`pool-item ${isSelected ? 'active' : ''}`}
-                  onClick={() => handleSelectPool(p.name, p.search_dir, p.cachefile)}
+                  onClick={() => navigate(`/pools/${encodeURIComponent(p.name)}`)}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                     <HardDrive size={14} style={{ flexShrink: 0, color: 'var(--accent)' }} />
@@ -163,28 +79,12 @@ export function AppLayout() {
                       </div>
                     </div>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                    {p.is_open && (
-                      <span
-                        title="Close open pool session"
-                        onClick={(e) => handleClosePool(e, p.name)}
-                        style={{
-                          padding: 2,
-                          borderRadius: 4,
-                          color: 'var(--text-muted)',
-                          display: 'inline-flex',
-                        }}
-                      >
-                        <X size={13} />
-                      </span>
-                    )}
-                  </div>
                 </button>
               );
             })}
             {poolsQuery.data && poolsQuery.data.pools.length === 0 && (
               <div style={{ color: 'var(--text-muted)', fontSize: 12, padding: '4px 2px' }}>
-                No pools discovered yet.
+                No pools loaded.
               </div>
             )}
           </div>

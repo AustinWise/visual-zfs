@@ -80,23 +80,24 @@ mod tests {
         })
         .expect("PoolManager should start");
 
-        // 1. Discovery (scans immediate subdirectories like test-data/simple-pool/)
-        let list = manager
-            .list_pools(None, None)
-            .expect("list_pools should succeed");
+        // 1. All available pools loaded at startup (scans immediate subdirectories like test-data/simple-pool/ and test-data/many-vdevs/)
+        let list = manager.list_pools().expect("list_pools should succeed");
         let discovered = list
             .pools
             .iter()
             .find(|p| p.name == "test-pool")
-            .expect("test-pool should be discovered");
+            .expect("test-pool should be loaded at startup");
         assert_eq!(discovered.guid, "8641574198018969262");
         assert_eq!(discovered.guid_hex, "0x77ed09f2b51a0eae");
-        assert!(!discovered.is_open);
+        assert!(
+            list.pools.iter().any(|p| p.name == "many-vdevs"),
+            "many-vdevs should also be loaded at startup"
+        );
 
-        // 2. Open & Summary (verify against `zdb -C` and `zdb -u`)
+        // 2. Summary (verify against `zdb -C` and `zdb -u`)
         let summary = manager
-            .open_pool("test-pool".to_string(), None, None)
-            .expect("open_pool should succeed");
+            .get_summary("test-pool".to_string())
+            .expect("get_summary should succeed");
         assert_eq!(summary.name, "test-pool");
         assert_eq!(summary.guid, "8641574198018969262");
         assert_eq!(summary.guid_hex, "0x77ed09f2b51a0eae");
@@ -123,9 +124,17 @@ mod tests {
             Some("8641574198018969262")
         );
 
+        let many_summary = manager
+            .get_summary("many-vdevs".to_string())
+            .expect("many-vdevs get_summary should succeed");
+        assert_eq!(many_summary.name, "many-vdevs");
+
+        let missing_pool = manager.get_summary("nonexistent-pool".to_string());
+        assert!(matches!(missing_pool, Err(ZpoolError::PoolNotFound { .. })));
+
         // 3. Vdev tree
         let vdevs = manager
-            .get_vdevs("test-pool".to_string(), None, None)
+            .get_vdevs("test-pool".to_string())
             .expect("get_vdevs should succeed");
         assert_eq!(vdevs.pool, "test-pool");
         let root = vdevs.root.expect("root vdev should exist");
@@ -174,7 +183,7 @@ mod tests {
 
         // 6. DSL Hierarchy & Feature Flags (`zdb -d`, `zdb -dd`)
         let datasets = manager
-            .get_datasets("test-pool".to_string(), None, None)
+            .get_datasets("test-pool".to_string())
             .expect("get_datasets should succeed");
         assert_eq!(datasets.pool, "test-pool");
         assert_eq!(datasets.mos.id, "0");
@@ -240,13 +249,7 @@ mod tests {
         assert!(origin_dir.snapshots.iter().all(|s| !s.has_objset));
 
         let origin_mos_ds = manager
-            .get_object(
-                "test-pool".to_string(),
-                0,
-                origin_head.id.parse().unwrap(),
-                None,
-                None,
-            )
+            .get_object("test-pool".to_string(), 0, origin_head.id.parse().unwrap())
             .expect("MOS $ORIGIN dataset dnode should load");
         assert!(
             !origin_mos_ds
@@ -257,13 +260,7 @@ mod tests {
                 .has_objset
         );
         let origin_mos_dir = manager
-            .get_object(
-                "test-pool".to_string(),
-                0,
-                origin_dir.id.parse().unwrap(),
-                None,
-                None,
-            )
+            .get_object("test-pool".to_string(), 0, origin_dir.id.parse().unwrap())
             .expect("MOS $ORIGIN dir dnode should load");
         assert!(
             !origin_mos_dir
@@ -297,7 +294,7 @@ mod tests {
         let mut pages = 0;
         loop {
             let page = manager
-                .list_objects("test-pool".to_string(), 0, cursor, 15, None, None, None)
+                .list_objects("test-pool".to_string(), 0, cursor, 15, None)
                 .expect("MOS list_objects should succeed");
             if pages == 0 {
                 assert_eq!(page.objset.id, "0");
@@ -333,8 +330,6 @@ mod tests {
                 None,
                 50,
                 Some("DSL directory".to_string()),
-                None,
-                None,
             )
             .expect("filtered MOS list should succeed");
         let dir_ids: Vec<&str> = dsl_dirs
@@ -347,7 +342,7 @@ mod tests {
 
         // 8. MOS Root DSL Dir (obj 32) & Dataset (obj 388) Dnode Inspection (`zdb -dddd`)
         let mos_root_dir = manager
-            .get_object("test-pool".to_string(), 0, 32, None, None)
+            .get_object("test-pool".to_string(), 0, 32)
             .expect("MOS obj 32 should load");
         assert_eq!(mos_root_dir.object.summary.type_name, "DSL directory");
         assert_eq!(mos_root_dir.object.summary.bonus_type_name, "DSL directory");
@@ -362,7 +357,7 @@ mod tests {
         assert_eq!(dir_bonus.origin_obj, "48");
 
         let mos_subfs_ds = manager
-            .get_object("test-pool".to_string(), 0, 388, None, None)
+            .get_object("test-pool".to_string(), 0, 388)
             .expect("MOS obj 388 should load");
         assert_eq!(mos_subfs_ds.object.summary.bonus_type_name, "DSL dataset");
         let ds_bonus = mos_subfs_ds
@@ -376,7 +371,7 @@ mod tests {
 
         // 9. Dataset Objset Listing & Dnode Details (`test-pool/sub-fs`, ID 388)
         let subfs_objs = manager
-            .list_objects("test-pool".to_string(), 388, None, 100, None, None, None)
+            .list_objects("test-pool".to_string(), 388, None, 100, None)
             .expect("sub-fs list_objects should succeed");
         assert_eq!(subfs_objs.objset.name, "test-pool/sub-fs");
         assert_eq!(subfs_objs.objset.objset_type, "ZPL");
@@ -394,7 +389,7 @@ mod tests {
 
         // Special object -1 lookup
         let userused = manager
-            .get_object("test-pool".to_string(), 388, u64::MAX, None, None)
+            .get_object("test-pool".to_string(), 388, u64::MAX)
             .expect("special object -1 should load");
         assert_eq!(userused.object.summary.display_id, "-1");
         assert!(userused.object.summary.is_special);
@@ -405,7 +400,7 @@ mod tests {
 
         // Fat ZAP directory object 385 metadata (`zdb -dddd`)
         let fat_dir = manager
-            .get_object("test-pool".to_string(), 388, 385, None, None)
+            .get_object("test-pool".to_string(), 388, 385)
             .expect("obj 385 should load");
         assert_eq!(fat_dir.object.summary.type_name, "ZFS directory");
         assert_eq!(fat_dir.object.summary.bonus_type_name, "System attributes");
@@ -427,32 +422,20 @@ mod tests {
 
         // 10. POSIX Path Resolution (`zdb -O`)
         let resolved_root = manager
-            .resolve_path("test-pool".to_string(), 388, "/".to_string(), None, None)
+            .resolve_path("test-pool".to_string(), 388, "/".to_string())
             .expect("resolve '/' should succeed");
         assert_eq!(resolved_root.object_id, "34");
         assert_eq!(resolved_root.normalized_path, "/");
         assert_eq!(resolved_root.steps.len(), 1);
 
         let resolved_sub = manager
-            .resolve_path(
-                "test-pool".to_string(),
-                388,
-                "/sub.txt".to_string(),
-                None,
-                None,
-            )
+            .resolve_path("test-pool".to_string(), 388, "/sub.txt".to_string())
             .expect("resolve '/sub.txt' should succeed");
         assert_eq!(resolved_sub.object_id, "2");
         assert_eq!(resolved_sub.object.summary.type_name, "ZFS plain file");
 
         let resolved_nested = manager
-            .resolve_path(
-                "test-pool".to_string(),
-                388,
-                "test-dir/1.txt".to_string(),
-                None,
-                None,
-            )
+            .resolve_path("test-pool".to_string(), 388, "test-dir/1.txt".to_string())
             .expect("resolve 'test-dir/1.txt' should succeed");
         assert_eq!(resolved_nested.object_id, "3");
         assert_eq!(resolved_nested.normalized_path, "/test-dir/1.txt");
@@ -462,24 +445,12 @@ mod tests {
         assert_eq!(resolved_nested.steps[2].object_id, "3");
 
         let resolved_2 = manager
-            .resolve_path(
-                "test-pool".to_string(),
-                388,
-                "/test-dir/2.txt".to_string(),
-                None,
-                None,
-            )
+            .resolve_path("test-pool".to_string(), 388, "/test-dir/2.txt".to_string())
             .expect("resolve '/test-dir/2.txt' should succeed");
         assert_eq!(resolved_2.object_id, "256");
 
         let resolved_fat = manager
-            .resolve_path(
-                "test-pool".to_string(),
-                388,
-                "/fat-zap-dir".to_string(),
-                None,
-                None,
-            )
+            .resolve_path("test-pool".to_string(), 388, "/fat-zap-dir".to_string())
             .expect("resolve '/fat-zap-dir' should succeed");
         assert_eq!(resolved_fat.object_id, "385");
 
@@ -487,13 +458,10 @@ mod tests {
             "test-pool".to_string(),
             388,
             "/no/such/file.txt".to_string(),
-            None,
-            None,
         );
         assert!(matches!(missing, Err(ZpoolError::NotFound { .. })));
 
-        let invalid_mos_resolve =
-            manager.resolve_path("test-pool".to_string(), 0, "/".to_string(), None, None);
+        let invalid_mos_resolve = manager.resolve_path("test-pool".to_string(), 0, "/".to_string());
         assert!(matches!(
             invalid_mos_resolve,
             Err(ZpoolError::InvalidInput(_))
@@ -503,7 +471,7 @@ mod tests {
 
         // 11. MOS Object Directory (obj 1, Fat ZAP)
         let mos_objdir = manager
-            .get_object("test-pool".to_string(), 0, 1, None, None)
+            .get_object("test-pool".to_string(), 0, 1)
             .expect("MOS obj 1 should load");
         match &mos_objdir.object.payload {
             ObjectPayload::Zap {
@@ -542,7 +510,7 @@ mod tests {
 
         // 12. MOS Packed NVList (obj 61)
         let mos_config = manager
-            .get_object("test-pool".to_string(), 0, 61, None, None)
+            .get_object("test-pool".to_string(), 0, 61)
             .expect("MOS obj 61 should load");
         match &mos_config.object.payload {
             ObjectPayload::PackedNvlist {
@@ -564,7 +532,7 @@ mod tests {
 
         // 13. MOS BPOBJ (obj 62), Object Array (obj 132), Uint64 Array (obj 136)
         let mos_bpobj = manager
-            .get_object("test-pool".to_string(), 0, 62, None, None)
+            .get_object("test-pool".to_string(), 0, 62)
             .expect("MOS obj 62 should load");
         match &mos_bpobj.object.payload {
             ObjectPayload::Bpobj {
@@ -581,7 +549,7 @@ mod tests {
         }
 
         let mos_objarr = manager
-            .get_object("test-pool".to_string(), 0, 132, None, None)
+            .get_object("test-pool".to_string(), 0, 132)
             .expect("MOS obj 132 should load");
         match &mos_objarr.object.payload {
             ObjectPayload::ObjectArray { values, .. } => {
@@ -594,7 +562,7 @@ mod tests {
         }
 
         let mos_u64 = manager
-            .get_object("test-pool".to_string(), 0, 136, None, None)
+            .get_object("test-pool".to_string(), 0, 136)
             .expect("MOS obj 136 should load");
         assert!(matches!(
             mos_u64.object.payload,
@@ -603,7 +571,7 @@ mod tests {
 
         // 14. ZPL Directory (MicroZAP obj 34 & Fat ZAP obj 385), SA Registration (35), SA Layouts (36), Master Node (1), Plain File (2)
         let subfs_root_dir = manager
-            .get_object("test-pool".to_string(), 388, 34, None, None)
+            .get_object("test-pool".to_string(), 388, 34)
             .expect("sub-fs root dir 34 should load");
         match &subfs_root_dir.object.payload {
             ObjectPayload::ZplDir { stats, entries, .. } => {
@@ -630,7 +598,7 @@ mod tests {
         }
 
         let sa_reg = manager
-            .get_object("test-pool".to_string(), 388, 35, None, None)
+            .get_object("test-pool".to_string(), 388, 35)
             .expect("SA attr registration obj 35 should load");
         match &sa_reg.object.payload {
             ObjectPayload::SaAttrReg { entries, .. } => {
@@ -644,7 +612,7 @@ mod tests {
         }
 
         let sa_layouts = manager
-            .get_object("test-pool".to_string(), 388, 36, None, None)
+            .get_object("test-pool".to_string(), 388, 36)
             .expect("SA attr layouts obj 36 should load");
         match &sa_layouts.object.payload {
             ObjectPayload::SaAttrLayouts { entries, .. } => {
@@ -659,7 +627,7 @@ mod tests {
         }
 
         let master_node = manager
-            .get_object("test-pool".to_string(), 388, 1, None, None)
+            .get_object("test-pool".to_string(), 388, 1)
             .expect("ZFS master node obj 1 should load");
         match &master_node.object.payload {
             ObjectPayload::Zap { entries, .. } => {
@@ -672,7 +640,7 @@ mod tests {
         }
 
         let plain_file = manager
-            .get_object("test-pool".to_string(), 388, 2, None, None)
+            .get_object("test-pool".to_string(), 388, 2)
             .expect("plain file obj 2 should load");
         match &plain_file.object.payload {
             ObjectPayload::RawPreview {
@@ -787,17 +755,7 @@ mod tests {
         // 15. Lazy Indirect Block Tree Traversal (`zdb -ddddd`)
         // 15a. sub-fs obj 385 (L1 -> 2 L0 blocks)
         let fat_root_blocks = manager
-            .get_object_blocks(
-                "test-pool".to_string(),
-                388,
-                385,
-                None,
-                0,
-                128,
-                false,
-                None,
-                None,
-            )
+            .get_object_blocks("test-pool".to_string(), 388, 385, None, 0, 128, false)
             .expect("obj 385 root blocks should load");
         assert_eq!(fat_root_blocks.nlevels, 2);
         assert_eq!(fat_root_blocks.level, 1);
@@ -814,8 +772,6 @@ mod tests {
                 0,
                 128,
                 false,
-                None,
-                None,
             )
             .expect("obj 385 L1 children should load");
         assert_eq!(fat_l0_blocks.level, 0);
@@ -828,17 +784,7 @@ mod tests {
 
         // 15b. Multi-level (6-level) meta dnode in test-pool (objset 54, obj 0): L5 -> ... -> L0
         let ds54_l0 = manager
-            .get_object_blocks(
-                "test-pool".to_string(),
-                54,
-                0,
-                Some((1, 0)),
-                0,
-                128,
-                false,
-                None,
-                None,
-            )
+            .get_object_blocks("test-pool".to_string(), 54, 0, Some((1, 0)), 0, 128, false)
             .expect("objset 54 meta dnode L1->L0 should load");
         assert_eq!(ds54_l0.level, 0);
         assert!(!ds54_l0.fill_mismatch);
@@ -861,8 +807,6 @@ mod tests {
                     view_offset: 0,
                     view_len: 65536,
                 },
-                None,
-                None,
             )
             .expect("read obj 385 L0 blkid 1 should succeed");
         assert_eq!(read_fat_l0.raw_size, "3584");
@@ -891,8 +835,6 @@ mod tests {
                     view_offset: 0,
                     view_len: 4096,
                 },
-                None,
-                None,
             )
             .expect("read obj 385 L1 blkid 0 should succeed");
         assert_eq!(read_fat_l1.checksum.verified, Some(true));
@@ -912,8 +854,6 @@ mod tests {
                     view_offset: 0,
                     view_len: 4096,
                 },
-                None,
-                None,
             )
             .expect("read embedded block obj 2 should succeed");
         assert!(read_embedded.is_embedded);
@@ -924,7 +864,7 @@ mod tests {
         // 17. Standalone `zdb -R` DVA Block Read (auto-decompress + multi-checksum + indirect)
         let dva_params = parse_zdb_block_spec("0:4f400:4000/e00:dc").unwrap();
         let read_dva = manager
-            .read_dva_block("test-pool".to_string(), dva_params, None, None)
+            .read_dva_block("test-pool".to_string(), dva_params)
             .expect("zdb -R DVA read should succeed");
         assert_eq!(read_dva.raw_size, "3584");
         assert_eq!(read_dva.decompressed_size, "16384");
@@ -943,7 +883,7 @@ mod tests {
 
         let dva_indirect_params = parse_zdb_block_spec("0:50400:20000/400:di").unwrap();
         let read_dva_ind = manager
-            .read_dva_block("test-pool".to_string(), dva_indirect_params, None, None)
+            .read_dva_block("test-pool".to_string(), dva_indirect_params)
             .expect("zdb -R indirect DVA read should succeed");
         assert!(read_dva_ind.decompressed);
         assert_eq!(read_dva_ind.indirect_blkptrs.len(), 2);
@@ -952,7 +892,7 @@ mod tests {
 
         // 18. Vdev Metaslabs, Group & Pool Histograms (`zdb -m`, `zdb -mm`, `zdb -M`)
         let vdev_ms = manager
-            .get_vdev_metaslabs("test-pool".to_string(), 0, None, None)
+            .get_vdev_metaslabs("test-pool".to_string(), 0)
             .expect("get_vdev_metaslabs(0) should succeed");
         assert_eq!(vdev_ms.pool, "test-pool");
         assert_eq!(vdev_ms.vdev_id, "0");
@@ -1048,8 +988,6 @@ mod tests {
                     load_range_tree: true,
                     ..Default::default()
                 },
-                None,
-                None,
             )
             .expect("metaslab 0 spacemap should load");
         assert!(sm0.consistent_with_summary);
@@ -1105,8 +1043,6 @@ mod tests {
                     load_range_tree: false,
                     ..Default::default()
                 },
-                None,
-                None,
             )
             .expect("filtered metaslab 0 spacemap should load");
         assert_eq!(sm0_txg23_free.filtered_total, "6");
@@ -1123,7 +1059,7 @@ mod tests {
 
         // 20. Pool Log Space Maps & Paginated Log Entries (`zdb -m` / `zdb -mmmm`)
         let log_sms = manager
-            .get_log_spacemaps("test-pool".to_string(), None, None)
+            .get_log_spacemaps("test-pool".to_string())
             .expect("get_log_spacemaps should succeed");
         assert!(log_sms.feature_active);
         assert_eq!(log_sms.log_spacemaps.len(), 1);
@@ -1144,8 +1080,6 @@ mod tests {
                     limit: 100,
                     ..Default::default()
                 },
-                None,
-                None,
             )
             .expect("log spacemap 1152 entries should load");
         assert!(log_entries.consistent_with_summary);
@@ -1174,8 +1108,6 @@ mod tests {
                     only_valid: true,
                     ..Default::default()
                 },
-                None,
-                None,
             )
             .expect("filtered log spacemap entries should load");
         assert!(!log_ms0.entries.is_empty());
@@ -1187,22 +1119,14 @@ mod tests {
         );
 
         // Out-of-range vdev / metaslab return NotFound
-        let bad_vdev = manager.get_vdev_metaslabs("test-pool".to_string(), 99, None, None);
+        let bad_vdev = manager.get_vdev_metaslabs("test-pool".to_string(), 99);
         assert!(matches!(bad_vdev, Err(ZpoolError::NotFound { .. })));
         let bad_ms = manager.get_metaslab_spacemap(
             "test-pool".to_string(),
             0,
             999,
             SpacemapQueryParams::default(),
-            None,
-            None,
         );
         assert!(matches!(bad_ms, Err(ZpoolError::NotFound { .. })));
-
-        // 21. Close session
-        let closed = manager
-            .close_pool("test-pool".to_string())
-            .expect("close_pool should succeed");
-        assert!(closed);
     }
 }

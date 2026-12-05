@@ -28,29 +28,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Discover ZFS pools from configured image directories or cachefile. */
+        /** List ZFS pools loaded at startup. */
         get: operations["list_pools"];
         put?: never;
-        /** Open a ZFS pool session read-only and return its summary. */
-        post: operations["open_pool"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/pools/{pool}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
         post?: never;
-        /** Close an open ZFS pool session. */
-        delete: operations["close_pool"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -321,7 +303,6 @@ export interface components {
         BlockReadBody: {
             blkid?: string | null;
             byteorder?: string | null;
-            cachefile?: string | null;
             /** Format: uint8 */
             checksum_id?: number | null;
             /** Format: uint8 */
@@ -338,7 +319,6 @@ export interface components {
             offset?: string | null;
             parse_indirect?: boolean | null;
             psize?: string | null;
-            search_dir?: string | null;
             spec?: string | null;
             vdev?: string | null;
             verify_checksum?: boolean | null;
@@ -413,10 +393,6 @@ export interface components {
             id: string;
             name: string;
         };
-        ClosePoolResponse: {
-            closed: boolean;
-            pool: string;
-        };
         ComputedChecksum: {
             algorithm: string;
             value: string;
@@ -455,13 +431,12 @@ export interface components {
             used_objects: string;
             userrefs_obj: string;
         };
-        /** @description A discovered pool entry returned by `GET /api/v1/pools`. */
+        /** @description A ZFS pool loaded at startup, returned by `GET /api/v1/pools`. */
         DiscoveredPool: {
             cachefile: string | null;
             config: unknown;
             guid: string;
             guid_hex: string;
-            is_open: boolean;
             name: string;
             search_dir: string | null;
             source: string;
@@ -985,11 +960,6 @@ export interface components {
             rootbp: components["schemas"]["BlkptrInfo"];
             used_objects: string;
         };
-        OpenPoolBody: {
-            cachefile?: string | null;
-            name: string;
-            search_dir?: string | null;
-        };
         PathResolveResponse: {
             input_path: string;
             normalized_path: string;
@@ -1036,7 +1006,7 @@ export interface components {
             total_entries: string;
             valid_entries: string;
         };
-        /** @description Pool summary returned by `GET /api/v1/pools/{pool}/summary` and `POST /api/v1/pools/open`. */
+        /** @description Pool summary returned by `GET /api/v1/pools/{pool}/summary`. */
         PoolSummary: {
             config: unknown;
             config_txg: string;
@@ -1349,10 +1319,7 @@ export interface operations {
     };
     list_pools: {
         parameters: {
-            query?: {
-                cachefile?: string | null;
-                search_dir?: string | null;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -1366,56 +1333,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PoolListResponse"];
-                };
-            };
-            "4XX": components["responses"]["Error"];
-            "5XX": components["responses"]["Error"];
-        };
-    };
-    open_pool: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OpenPoolBody"];
-            };
-        };
-        responses: {
-            /** @description successful operation */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PoolSummary"];
-                };
-            };
-            "4XX": components["responses"]["Error"];
-            "5XX": components["responses"]["Error"];
-        };
-    };
-    close_pool: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pool: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description successful operation */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClosePoolResponse"];
                 };
             };
             "4XX": components["responses"]["Error"];
@@ -1452,10 +1369,7 @@ export interface operations {
     };
     get_pool_datasets: {
         parameters: {
-            query?: {
-                cachefile?: string | null;
-                search_dir?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 pool: string;
@@ -1479,10 +1393,7 @@ export interface operations {
     };
     get_pool_log_spacemaps: {
         parameters: {
-            query?: {
-                cachefile?: string | null;
-                search_dir?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 pool: string;
@@ -1507,7 +1418,6 @@ export interface operations {
     get_log_spacemap_entries: {
         parameters: {
             query?: {
-                cachefile?: string | null;
                 limit?: number | null;
                 max_txg?: string | null;
                 metaslab_id?: string | null;
@@ -1515,7 +1425,6 @@ export interface operations {
                 offset?: number | null;
                 only_valid?: boolean | null;
                 op?: string | null;
-                search_dir?: string | null;
                 txg?: string | null;
                 vdev_id?: string | null;
             };
@@ -1545,9 +1454,7 @@ export interface operations {
         parameters: {
             query?: {
                 after?: string | null;
-                cachefile?: string | null;
                 limit?: number | null;
-                search_dir?: string | null;
                 type?: string | null;
             };
             header?: never;
@@ -1574,10 +1481,7 @@ export interface operations {
     };
     get_objset_object: {
         parameters: {
-            query?: {
-                cachefile?: string | null;
-                search_dir?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 obj_id: string;
@@ -1605,12 +1509,10 @@ export interface operations {
         parameters: {
             query?: {
                 blkid?: string | null;
-                cachefile?: string | null;
                 include_holes?: boolean | null;
                 level?: number | null;
                 limit?: number | null;
                 offset?: number | null;
-                search_dir?: string | null;
             };
             header?: never;
             path: {
@@ -1638,9 +1540,7 @@ export interface operations {
     resolve_objset_path: {
         parameters: {
             query: {
-                cachefile?: string | null;
                 path: string;
-                search_dir?: string | null;
             };
             header?: never;
             path: {
@@ -1666,10 +1566,7 @@ export interface operations {
     };
     get_pool_summary: {
         parameters: {
-            query?: {
-                cachefile?: string | null;
-                search_dir?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 pool: string;
@@ -1693,10 +1590,7 @@ export interface operations {
     };
     get_pool_vdevs: {
         parameters: {
-            query?: {
-                cachefile?: string | null;
-                search_dir?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 pool: string;
@@ -1720,10 +1614,7 @@ export interface operations {
     };
     get_vdev_metaslabs: {
         parameters: {
-            query?: {
-                cachefile?: string | null;
-                search_dir?: string | null;
-            };
+            query?: never;
             header?: never;
             path: {
                 pool: string;
@@ -1749,14 +1640,12 @@ export interface operations {
     get_metaslab_spacemap: {
         parameters: {
             query?: {
-                cachefile?: string | null;
                 include_range_tree?: boolean | null;
                 limit?: number | null;
                 max_txg?: string | null;
                 min_txg?: string | null;
                 offset?: number | null;
                 op?: string | null;
-                search_dir?: string | null;
                 txg?: string | null;
             };
             header?: never;

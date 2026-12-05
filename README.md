@@ -131,10 +131,8 @@ All endpoints live under `/api/v1` and return JSON.
 
 Core endpoints:
 
-- **Discovery & Pool Lifecycle**
-  - `GET /api/v1/pools` — List available pools (configured image directories + cachefile).
-  - `POST /api/v1/pools` — Open a pool read-only (by name, image search dir, or cachefile).
-  - `DELETE /api/v1/pools/{pool}` — Close an open pool session.
+- **Discovery & Labels**
+  - `GET /api/v1/pools` — List available pools loaded at startup (configured image directories + cachefile).
   - `GET /api/v1/labels?path=<dev_or_img>` — Read vdev labels `L0`–`L3` and uberblock ring without importing.
 - **Topology & Metadata**
   - `GET /api/v1/pools/{pool}/summary` — Pool metadata, active uberblock, root `blkptr_t`, feature flags.

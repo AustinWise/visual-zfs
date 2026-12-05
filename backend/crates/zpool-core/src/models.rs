@@ -62,7 +62,7 @@ pub struct UberblockInfo {
     pub rootbp: BlkptrInfo,
 }
 
-/// Pool summary returned by `GET /api/v1/pools/{pool}/summary` and `POST /api/v1/pools/open`.
+/// Pool summary returned by `GET /api/v1/pools/{pool}/summary`.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PoolSummary {
     pub name: String,
@@ -80,7 +80,7 @@ pub struct PoolSummary {
     pub config: Value,
 }
 
-/// A discovered pool entry returned by `GET /api/v1/pools`.
+/// A ZFS pool loaded at startup, returned by `GET /api/v1/pools`.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct DiscoveredPool {
     pub name: String,
@@ -93,7 +93,6 @@ pub struct DiscoveredPool {
     pub source: String,
     pub search_dir: Option<String>,
     pub cachefile: Option<String>,
-    pub is_open: bool,
     pub config: Value,
 }
 

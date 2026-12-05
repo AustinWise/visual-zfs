@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import createClient from 'openapi-fetch';
 import type { paths } from './schema';
 import type {
@@ -6,14 +6,12 @@ import type {
   BlkptrInfo,
   BlockReadRequest,
   BlockReadResponse,
-  ClosePoolResponse,
   LabelInspection,
   LogSpacemapEntriesResponse,
   MetaslabSpacemapResponse,
   ObjectBlocksResponse,
   ObjectDetailResponse,
   ObjectListResponse,
-  OpenPoolRequest,
   PathResolveResponse,
   PoolDatasetsResponse,
   PoolListResponse,
@@ -36,51 +34,10 @@ async function unwrap<T>(
   return data;
 }
 
-export function usePools(searchDir?: string, cachefile?: string) {
+export function usePools() {
   return useQuery({
-    queryKey: ['pools', searchDir ?? '', cachefile ?? ''],
-    queryFn: () =>
-      unwrap<PoolListResponse>(
-        apiClient.GET('/api/v1/pools', {
-          params: {
-            query: {
-              search_dir: searchDir || undefined,
-              cachefile: cachefile || undefined,
-            },
-          },
-        })
-      ),
-  });
-}
-
-export function useOpenPool() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: OpenPoolRequest) =>
-      unwrap<PoolSummary>(
-        apiClient.POST('/api/v1/pools', {
-          body,
-        })
-      ),
-    onSuccess: (data) => {
-      qc.invalidateQueries({ queryKey: ['pools'] });
-      qc.setQueryData(['pool-summary', data.name], data);
-    },
-  });
-}
-
-export function useClosePool() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (pool: string) =>
-      unwrap<ClosePoolResponse>(
-        apiClient.DELETE('/api/v1/pools/{pool}', {
-          params: { path: { pool } },
-        })
-      ),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['pools'] });
-    },
+    queryKey: ['pools'],
+    queryFn: () => unwrap<PoolListResponse>(apiClient.GET('/api/v1/pools')),
   });
 }
 

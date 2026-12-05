@@ -51,7 +51,7 @@ fn mark_properties_required(schema: &mut serde_json::Value) {
 
 /// Generate the OpenAPI 3.0.3 JSON specification from the Dropshot trait stub.
 fn openapi_json() -> Result<String, String> {
-    const OPTIONAL_FIELD_SCHEMAS: &[&str] = &["BlockReadBody", "Error", "OpenPoolBody"];
+    const OPTIONAL_FIELD_SCHEMAS: &[&str] = &["BlockReadBody", "Error"];
 
     let api = visual_zfs_api_mod::stub_api_description().map_err(|e| e.to_string())?;
     let version = semver::Version::parse(env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())?;
@@ -85,8 +85,12 @@ fn write_openapi(out_path: &Path, spec: &str) -> Result<(), String> {
             )
         })?;
     }
-    std::fs::write(out_path, spec)
-        .map_err(|e| format!("failed to write OpenAPI specification to {}: {e}", out_path.display()))
+    std::fs::write(out_path, spec).map_err(|e| {
+        format!(
+            "failed to write OpenAPI specification to {}: {e}",
+            out_path.display()
+        )
+    })
 }
 
 fn check_openapi(spec_path: &Path, generated: &str) -> Result<(), String> {

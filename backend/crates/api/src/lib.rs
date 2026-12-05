@@ -45,21 +45,6 @@ pub struct LogSpacemapPath {
     pub sm_obj: String,
 }
 
-#[derive(Debug, Default, Deserialize, JsonSchema)]
-pub struct PoolSourceQuery {
-    #[serde(default)]
-    pub search_dir: Option<String>,
-    #[serde(default)]
-    pub cachefile: Option<String>,
-}
-
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
-pub struct OpenPoolBody {
-    pub name: String,
-    pub search_dir: Option<String>,
-    pub cachefile: Option<String>,
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct LabelsQuery {
     pub path: String,
@@ -81,10 +66,6 @@ pub struct MetaslabSpacemapQuery {
     pub max_txg: Option<String>,
     #[serde(default)]
     pub include_range_tree: Option<bool>,
-    #[serde(default)]
-    pub search_dir: Option<String>,
-    #[serde(default)]
-    pub cachefile: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -107,10 +88,6 @@ pub struct LogSpacemapQuery {
     pub metaslab_id: Option<String>,
     #[serde(default)]
     pub only_valid: Option<bool>,
-    #[serde(default)]
-    pub search_dir: Option<String>,
-    #[serde(default)]
-    pub cachefile: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -121,19 +98,11 @@ pub struct ListObjectsQuery {
     pub limit: Option<u32>,
     #[serde(default, rename = "type")]
     pub obj_type: Option<String>,
-    #[serde(default)]
-    pub search_dir: Option<String>,
-    #[serde(default)]
-    pub cachefile: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ResolvePathQuery {
     pub path: String,
-    #[serde(default)]
-    pub search_dir: Option<String>,
-    #[serde(default)]
-    pub cachefile: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -148,10 +117,6 @@ pub struct ObjectBlocksQuery {
     pub limit: Option<u32>,
     #[serde(default)]
     pub include_holes: Option<bool>,
-    #[serde(default)]
-    pub search_dir: Option<String>,
-    #[serde(default)]
-    pub cachefile: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
@@ -181,19 +146,11 @@ pub struct BlockReadBody {
     pub parse_indirect: Option<bool>,
     pub view_offset: Option<String>,
     pub view_len: Option<u64>,
-    pub search_dir: Option<String>,
-    pub cachefile: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct HealthResponse {
     pub status: String,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-pub struct ClosePoolResponse {
-    pub pool: String,
-    pub closed: bool,
 }
 
 #[dropshot::api_description]
@@ -210,7 +167,7 @@ pub trait VisualZfsApi {
         rqctx: RequestContext<Self::Context>,
     ) -> Result<HttpResponseOk<HealthResponse>, HttpError>;
 
-    /// Discover ZFS pools from configured image directories or cachefile.
+    /// List ZFS pools loaded at startup.
     #[endpoint {
         method = GET,
         path = "/api/v1/pools",
@@ -218,30 +175,7 @@ pub trait VisualZfsApi {
     }]
     async fn list_pools(
         rqctx: RequestContext<Self::Context>,
-        query: Query<PoolSourceQuery>,
     ) -> Result<HttpResponseOk<PoolListResponse>, HttpError>;
-
-    /// Open a ZFS pool session read-only and return its summary.
-    #[endpoint {
-        method = POST,
-        path = "/api/v1/pools",
-        tags = ["pools"],
-    }]
-    async fn open_pool(
-        rqctx: RequestContext<Self::Context>,
-        body: TypedBody<OpenPoolBody>,
-    ) -> Result<HttpResponseOk<PoolSummary>, HttpError>;
-
-    /// Close an open ZFS pool session.
-    #[endpoint {
-        method = DELETE,
-        path = "/api/v1/pools/{pool}",
-        tags = ["pools"],
-    }]
-    async fn close_pool(
-        rqctx: RequestContext<Self::Context>,
-        path: Path<PoolPath>,
-    ) -> Result<HttpResponseOk<ClosePoolResponse>, HttpError>;
 
     /// Fetch pool summary metadata, active uberblock, and root block pointer.
     #[endpoint {
@@ -252,7 +186,6 @@ pub trait VisualZfsApi {
     async fn get_pool_summary(
         rqctx: RequestContext<Self::Context>,
         path: Path<PoolPath>,
-        query: Query<PoolSourceQuery>,
     ) -> Result<HttpResponseOk<PoolSummary>, HttpError>;
 
     /// Fetch the pool's hierarchical vdev topology tree.
@@ -264,7 +197,6 @@ pub trait VisualZfsApi {
     async fn get_pool_vdevs(
         rqctx: RequestContext<Self::Context>,
         path: Path<PoolPath>,
-        query: Query<PoolSourceQuery>,
     ) -> Result<HttpResponseOk<VdevTreeResponse>, HttpError>;
 
     /// Fetch the DSL dataset hierarchy, snapshots, bookmarks, and feature flags.
@@ -276,7 +208,6 @@ pub trait VisualZfsApi {
     async fn get_pool_datasets(
         rqctx: RequestContext<Self::Context>,
         path: Path<PoolPath>,
-        query: Query<PoolSourceQuery>,
     ) -> Result<HttpResponseOk<PoolDatasetsResponse>, HttpError>;
 
     /// List cursor-paginated dnode objects in an objset.
@@ -300,7 +231,6 @@ pub trait VisualZfsApi {
     async fn get_objset_object(
         rqctx: RequestContext<Self::Context>,
         path: Path<ObjectPath>,
-        query: Query<PoolSourceQuery>,
     ) -> Result<HttpResponseOk<ObjectDetailResponse>, HttpError>;
 
     /// Traverse an object's indirect and data block tree.
@@ -348,7 +278,6 @@ pub trait VisualZfsApi {
     async fn get_vdev_metaslabs(
         rqctx: RequestContext<Self::Context>,
         path: Path<VdevPath>,
-        query: Query<PoolSourceQuery>,
     ) -> Result<HttpResponseOk<VdevMetaslabsResponse>, HttpError>;
 
     /// Fetch paginated space map entries and optional range tree stats for a metaslab.
@@ -372,7 +301,6 @@ pub trait VisualZfsApi {
     async fn get_pool_log_spacemaps(
         rqctx: RequestContext<Self::Context>,
         path: Path<PoolPath>,
-        query: Query<PoolSourceQuery>,
     ) -> Result<HttpResponseOk<PoolLogSpacemapsResponse>, HttpError>;
 
     /// Fetch paginated entries for a specific pool log space map object.

@@ -168,10 +168,6 @@
             "nullable": true,
             "type": "string"
           },
-          "cachefile": {
-            "nullable": true,
-            "type": "string"
-          },
           "checksum_id": {
             "format": "uint8",
             "minimum": 0,
@@ -227,10 +223,6 @@
             "type": "boolean"
           },
           "psize": {
-            "nullable": true,
-            "type": "string"
-          },
-          "search_dir": {
             "nullable": true,
             "type": "string"
           },
@@ -525,21 +517,6 @@
         ],
         "type": "object"
       },
-      "ClosePoolResponse": {
-        "properties": {
-          "closed": {
-            "type": "boolean"
-          },
-          "pool": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "closed",
-          "pool"
-        ],
-        "type": "object"
-      },
       "ComputedChecksum": {
         "properties": {
           "algorithm": {
@@ -694,7 +671,7 @@
         "type": "object"
       },
       "DiscoveredPool": {
-        "description": "A discovered pool entry returned by `GET /api/v1/pools`.",
+        "description": "A ZFS pool loaded at startup, returned by `GET /api/v1/pools`.",
         "properties": {
           "cachefile": {
             "nullable": true,
@@ -706,9 +683,6 @@
           },
           "guid_hex": {
             "type": "string"
-          },
-          "is_open": {
-            "type": "boolean"
           },
           "name": {
             "type": "string"
@@ -742,7 +716,6 @@
           "config",
           "guid",
           "guid_hex",
-          "is_open",
           "name",
           "search_dir",
           "source",
@@ -2868,25 +2841,6 @@
         ],
         "type": "object"
       },
-      "OpenPoolBody": {
-        "properties": {
-          "cachefile": {
-            "nullable": true,
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "search_dir": {
-            "nullable": true,
-            "type": "string"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "type": "object"
-      },
       "PathResolveResponse": {
         "properties": {
           "input_path": {
@@ -3088,7 +3042,7 @@
         "type": "object"
       },
       "PoolSummary": {
-        "description": "Pool summary returned by `GET /api/v1/pools/{pool}/summary` and `POST /api/v1/pools/open`.",
+        "description": "Pool summary returned by `GET /api/v1/pools/{pool}/summary`.",
         "properties": {
           "config": {},
           "config_txg": {
@@ -4237,24 +4191,6 @@
     "/api/v1/pools": {
       "get": {
         "operationId": "list_pools",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "cachefile",
-            "schema": {
-              "nullable": true,
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "search_dir",
-            "schema": {
-              "nullable": true,
-              "type": "string"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "content": {
@@ -4273,79 +4209,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "summary": "Discover ZFS pools from configured image directories or cachefile.",
-        "tags": [
-          "pools"
-        ]
-      },
-      "post": {
-        "operationId": "open_pool",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OpenPoolBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PoolSummary"
-                }
-              }
-            },
-            "description": "successful operation"
-          },
-          "4XX": {
-            "$ref": "#/components/responses/Error"
-          },
-          "5XX": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "summary": "Open a ZFS pool session read-only and return its summary.",
-        "tags": [
-          "pools"
-        ]
-      }
-    },
-    "/api/v1/pools/{pool}": {
-      "delete": {
-        "operationId": "close_pool",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "pool",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ClosePoolResponse"
-                }
-              }
-            },
-            "description": "successful operation"
-          },
-          "4XX": {
-            "$ref": "#/components/responses/Error"
-          },
-          "5XX": {
-            "$ref": "#/components/responses/Error"
-          }
-        },
-        "summary": "Close an open ZFS pool session.",
+        "summary": "List ZFS pools loaded at startup.",
         "tags": [
           "pools"
         ]
@@ -4409,22 +4273,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "cachefile",
-            "schema": {
-              "nullable": true,
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "search_dir",
-            "schema": {
-              "nullable": true,
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -4460,22 +4308,6 @@
             "name": "pool",
             "required": true,
             "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "cachefile",
-            "schema": {
-              "nullable": true,
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "search_dir",
-            "schema": {
-              "nullable": true,
               "type": "string"
             }
           }
@@ -4521,14 +4353,6 @@
             "name": "sm_obj",
             "required": true,
             "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "cachefile",
-            "schema": {
-              "nullable": true,
               "type": "string"
             }
           },
@@ -4587,14 +4411,6 @@
           {
             "in": "query",
             "name": "op",
-            "schema": {
-              "nullable": true,
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "search_dir",
             "schema": {
               "nullable": true,
               "type": "string"
@@ -4671,28 +4487,12 @@
           },
           {
             "in": "query",
-            "name": "cachefile",
-            "schema": {
-              "nullable": true,
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
             "name": "limit",
             "schema": {
               "format": "uint32",
               "minimum": 0,
               "nullable": true,
               "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "search_dir",
-            "schema": {
-              "nullable": true,
-              "type": "string"
             }
           },
           {
@@ -4753,22 +4553,6 @@
             "name": "pool",
             "required": true,
             "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "cachefile",
-            "schema": {
-              "nullable": true,
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "search_dir",
-            "schema": {
-              "nullable": true,
               "type": "string"
             }
           }
@@ -4835,14 +4619,6 @@
           },
           {
             "in": "query",
-            "name": "cachefile",
-            "schema": {
-              "nullable": true,
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
             "name": "include_holes",
             "schema": {
               "nullable": true,
@@ -4877,14 +4653,6 @@
               "minimum": 0,
               "nullable": true,
               "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "search_dir",
-            "schema": {
-              "nullable": true,
-              "type": "string"
             }
           }
         ],
@@ -4934,25 +4702,9 @@
           },
           {
             "in": "query",
-            "name": "cachefile",
-            "schema": {
-              "nullable": true,
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
             "name": "path",
             "required": true,
             "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "search_dir",
-            "schema": {
-              "nullable": true,
               "type": "string"
             }
           }
@@ -4992,22 +4744,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "cachefile",
-            "schema": {
-              "nullable": true,
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "search_dir",
-            "schema": {
-              "nullable": true,
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -5043,22 +4779,6 @@
             "name": "pool",
             "required": true,
             "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "cachefile",
-            "schema": {
-              "nullable": true,
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "search_dir",
-            "schema": {
-              "nullable": true,
               "type": "string"
             }
           }
@@ -5104,22 +4824,6 @@
             "name": "vdev_id",
             "required": true,
             "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "cachefile",
-            "schema": {
-              "nullable": true,
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "search_dir",
-            "schema": {
-              "nullable": true,
               "type": "string"
             }
           }
@@ -5178,14 +4882,6 @@
           },
           {
             "in": "query",
-            "name": "cachefile",
-            "schema": {
-              "nullable": true,
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
             "name": "include_range_tree",
             "schema": {
               "nullable": true,
@@ -5231,14 +4927,6 @@
           {
             "in": "query",
             "name": "op",
-            "schema": {
-              "nullable": true,
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "search_dir",
             "schema": {
               "nullable": true,
               "type": "string"
