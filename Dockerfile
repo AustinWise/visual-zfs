@@ -51,23 +51,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libzfs7linux \
         libzpool7linux \
         nginx \
-        tini \
+        supervisor \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
 COPY --from=backend-builder /src/backend/target/release/visual-zfs-server /usr/local/bin/visual-zfs-server
 COPY --from=frontend-builder /src/frontend/dist /app/static
-COPY docker/nginx.conf.template /etc/visual-zfs/nginx.conf.template
-COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY docker/nginx.conf /etc/visual-zfs/nginx.conf
+COPY docker/supervisord.conf /etc/visual-zfs/supervisord.conf
 
 USER ubuntu:ubuntu
 
-ENV PORT=8080 \
-    BACKEND_PORT=3000 \
-    RUST_LOG=info
+ENV RUST_LOG=info
 
 EXPOSE 8080
 
-ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["bash", "/usr/local/bin/entrypoint.sh"]
+ENTRYPOINT ["/usr/bin/supervisord", "-c", "/etc/visual-zfs/supervisord.conf"]
