@@ -409,6 +409,7 @@ impl PoolManager {
         rx.recv().map_err(|_| ZpoolError::WorkerClosed)?
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn get_object_blocks(
         &self,
         name: String,
@@ -572,12 +573,11 @@ impl WorkerState {
             return Ok(canonical);
         }
 
-        if let Some(cf) = &self.config.cachefile {
-            if let Ok(cf_canon) = cf.canonicalize() {
-                if canonical == cf_canon {
-                    return Ok(canonical);
-                }
-            }
+        if let Some(cf) = &self.config.cachefile
+            && let Ok(cf_canon) = cf.canonicalize()
+            && canonical == cf_canon
+        {
+            return Ok(canonical);
         }
 
         for allowed in &self.config.image_dirs {
@@ -613,45 +613,43 @@ impl WorkerState {
 
         // 1. Scan configured image directories (and immediate subdirectories).
         for dir in self.expand_image_dirs() {
-            if let Some(dir_str) = dir.to_str() {
-                if let Ok(val) = discover_pools_raw(Some(dir_str), None) {
-                    if let Some(map) = val.as_object() {
-                        for name in map.keys() {
-                            candidates.entry(name.clone()).or_insert_with(|| {
-                                ("image_dir".to_string(), Some(dir_str.to_string()), None)
-                            });
-                        }
-                    }
+            if let Some(dir_str) = dir.to_str()
+                && let Ok(val) = discover_pools_raw(Some(dir_str), None)
+                && let Some(map) = val.as_object()
+            {
+                for name in map.keys() {
+                    candidates.entry(name.clone()).or_insert_with(|| {
+                        ("image_dir".to_string(), Some(dir_str.to_string()), None)
+                    });
                 }
             }
         }
 
         // 2. Scan configured cachefile if present.
-        if let Some(cf) = &self.config.cachefile {
-            if cf.exists() {
-                let cf_str = cf.to_string_lossy().into_owned();
-                if let Ok(val) = discover_pools_raw(None, Some(&cf_str)) {
-                    if let Some(map) = val.as_object() {
-                        for name in map.keys() {
-                            candidates.entry(name.clone()).or_insert_with(|| {
-                                ("cachefile".to_string(), None, Some(cf_str.clone()))
-                            });
-                        }
-                    }
+        if let Some(cf) = &self.config.cachefile
+            && cf.exists()
+        {
+            let cf_str = cf.to_string_lossy().into_owned();
+            if let Ok(val) = discover_pools_raw(None, Some(&cf_str))
+                && let Some(map) = val.as_object()
+            {
+                for name in map.keys() {
+                    candidates
+                        .entry(name.clone())
+                        .or_insert_with(|| ("cachefile".to_string(), None, Some(cf_str.clone())));
                 }
             }
         }
 
         // 3. If host devices are allowed, scan default host pool locations.
-        if self.config.allow_host_devices {
-            if let Ok(val) = discover_pools_raw(None, None) {
-                if let Some(map) = val.as_object() {
-                    for name in map.keys() {
-                        candidates
-                            .entry(name.clone())
-                            .or_insert_with(|| ("host".to_string(), None, None));
-                    }
-                }
+        if self.config.allow_host_devices
+            && let Ok(val) = discover_pools_raw(None, None)
+            && let Some(map) = val.as_object()
+        {
+            for name in map.keys() {
+                candidates
+                    .entry(name.clone())
+                    .or_insert_with(|| ("host".to_string(), None, None));
             }
         }
 
