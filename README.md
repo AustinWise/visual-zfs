@@ -92,8 +92,6 @@ I guess was I'm trying to say I feel like I understand ZFS enough to know that t
 tool provides a useful view of ZFS data-structures, even if I did not hand write
 this code.
 
-## Footnotes
-
 [^1]: Antigravity with various Gemini 4 models, in the unlikely case you care.
 
 [^2]: Whether or not I not this project deserves to be derided as
