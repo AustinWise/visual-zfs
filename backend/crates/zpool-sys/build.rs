@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 fn main() {
     let c_files = [
-        "csrc/vz_nvlist.c",
+        "csrc/vz_common.c",
         "csrc/vz_pool.c",
         "csrc/vz_label.c",
         "csrc/vz_dsl.c",
@@ -85,13 +85,25 @@ fn main() {
     println!("cargo:rustc-link-lib=zfs_core");
     println!("cargo:rustc-link-lib=nvpair");
 
-    let bindings = bindgen::Builder::default()
+    let mut builder = bindgen::Builder::default()
         .header("csrc/vz_common.h")
         .allowlist_function("vz_.*")
         .allowlist_type("vz_.*")
         .allowlist_var("VZ_.*")
+        .allowlist_type("nvlist_t|nvpair_t|data_type_t")
+        .opaque_type("nvlist|nvpair")
+        .allowlist_function("nvlist_free|nvlist_next_nvpair|nvlist_unpack")
+        .allowlist_function("nvpair_name|nvpair_type|nvpair_value_.*")
+        .rustified_enum("data_type_t")
+        .wrap_unsafe_ops(true)
         .derive_default(true)
-        .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))
+        .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()));
+
+    for path in &include_paths {
+        builder = builder.clang_arg(format!("-I{}", path.display()));
+    }
+
+    let bindings = builder
         .generate()
         .expect("Unable to generate bindings for csrc/vz_common.h");
 

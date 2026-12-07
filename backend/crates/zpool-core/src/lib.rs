@@ -1,6 +1,8 @@
 pub mod error;
+mod format;
 pub mod manager;
 pub mod models;
+pub mod nvlist;
 mod runtime;
 
 pub use error::ZpoolError;
@@ -19,6 +21,7 @@ pub use models::{
     VdevMetaslabsResponse, VdevNode, VdevTreeResponse, ZapEntry, ZapStats, ZplDirEntry,
     parse_checksum_str, parse_object_id, parse_u64_flexible, parse_zdb_block_spec,
 };
+pub use nvlist::{NvList, NvValue};
 pub use runtime::DEFAULT_ARC_MAX_BYTES;
 
 #[cfg(test)]
@@ -120,7 +123,11 @@ mod tests {
                 .contains(&"com.delphix:embedded_data".to_string())
         );
         assert_eq!(
-            summary.config.get("pool_guid").and_then(|v| v.as_str()),
+            summary
+                .config
+                .as_ref()
+                .and_then(|c| c.get_str("pool_guid"))
+                .as_deref(),
             Some("8641574198018969262")
         );
 
@@ -164,7 +171,10 @@ mod tests {
                 "label {idx} nvlist checksum should be valid"
             );
             assert_eq!(
-                lbl.nvlist.get("pool_guid").and_then(|v| v.as_str()),
+                lbl.nvlist
+                    .as_ref()
+                    .and_then(|n| n.get_str("pool_guid"))
+                    .as_deref(),
                 Some("8641574198018969262")
             );
             assert!(
@@ -521,9 +531,9 @@ mod tests {
                 assert!(error.is_none());
                 assert!(packed_size.parse::<u64>().unwrap() > 0);
                 let nvl = value.as_ref().expect("nvlist value should unpack");
-                assert_eq!(nvl.get("name").and_then(|v| v.as_str()), Some("test-pool"));
+                assert_eq!(nvl.get_str("name").as_deref(), Some("test-pool"));
                 assert_eq!(
-                    nvl.get("pool_guid").and_then(|v| v.as_str()),
+                    nvl.get_str("pool_guid").as_deref(),
                     Some("8641574198018969262")
                 );
             }
@@ -761,6 +771,7 @@ mod tests {
         assert_eq!(fat_root_blocks.level, 1);
         assert_eq!(fat_root_blocks.entries.len(), 1);
         assert!(fat_root_blocks.entries[0].has_children);
+        assert_eq!(fat_root_blocks.entries[0].bp.byteorder, "LE");
         assert_eq!(fat_root_blocks.entries[0].bp.dvas[0].offset_hex, "0x50400");
 
         let fat_l0_blocks = manager

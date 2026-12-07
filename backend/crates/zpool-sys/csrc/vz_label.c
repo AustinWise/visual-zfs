@@ -4,7 +4,6 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -135,21 +134,35 @@ vz_extract_ashift_from_nvlist(nvlist_t *nvl)
     return (UBERBLOCK_SHIFT);
 }
 
+void
+vz_labels_result_free(vz_labels_result_t *res)
+{
+    if (res == NULL)
+        return;
+
+    for (int l = 0; l < VDEV_LABELS; l++) {
+        if (res->labels[l].nvlist != NULL) {
+            nvlist_free(res->labels[l].nvlist);
+            res->labels[l].nvlist = NULL;
+        }
+        free(res->labels[l].uberblocks);
+        res->labels[l].uberblocks = NULL;
+        res->labels[l].uberblock_count = 0;
+    }
+}
+
 int
-vz_read_labels_json(
+vz_read_labels(
     const char *path,
-    char **out_json,
-    int *json_len,
+    vz_labels_result_t *out,
     char *err_buf,
     size_t err_buf_len)
 {
-    if (path == NULL || path[0] == '\0' || out_json == NULL) {
-        vz_set_err(err_buf, err_buf_len, "invalid path or out_json");
+    if (path == NULL || path[0] == '\0' || out == NULL) {
+        vz_set_err(err_buf, err_buf_len, "invalid path or out pointer");
         return (EINVAL);
     }
-    *out_json = NULL;
-    if (json_len != NULL)
-        *json_len = 0;
+    memset(out, 0, sizeof (*out));
 
     int fd = open(path, O_RDONLY);
     if (fd < 0) {
@@ -221,7 +234,6 @@ vz_read_labels_json(
     uint64_t ub_size = 1ULL << ub_shift;
     uint32_t ub_count = (uint32_t)(VDEV_UBERBLOCK_RING >> ub_shift);
 
-    /* First pass: find highest valid TXG across all labels. */
     uint64_t best_txg = 0;
     for (int l = 0; l < VDEV_LABELS; l++) {
         if (labels[l] == NULL)
@@ -239,63 +251,56 @@ vz_read_labels_json(
         }
     }
 
-    char *buf = NULL;
-    size_t len = 0;
-    FILE *fp = open_memstream(&buf, &len);
-    if (fp == NULL) {
-        err = ENOMEM;
-        goto cleanup;
-    }
-
-    fputs("{\"path\":", fp);
-    vz_json_write_escaped_str(fp, path);
-    fprintf(fp,
-        ",\"file_size\":\"%" PRIu64 "\",\"ashift\":%" PRIu64 ","
-        "\"uberblock_shift\":%" PRIu64 ",\"uberblock_size\":\"%" PRIu64 "\","
-        "\"uberblock_slots\":%u,\"active_txg\":\"%" PRIu64 "\",\"labels\":[",
-        psize, detected_ashift, ub_shift, ub_size, ub_count, best_txg);
+    out->file_size = psize;
+    out->ashift = detected_ashift;
+    out->uberblock_shift = ub_shift;
+    out->uberblock_size = ub_size;
+    out->uberblock_slots = ub_count;
+    out->active_txg = best_txg;
 
     for (int l = 0; l < VDEV_LABELS; l++) {
-        if (l > 0) fputc(',', fp);
-        fprintf(fp,
-            "{\"index\":%d,\"offset\":\"%" PRIu64 "\",\"offset_hex\":\"0x%" PRIx64 "\","
-            "\"readable\":%s,\"nvlist_checksum_valid\":%s,\"nvlist\":",
-            l,
-            label_offsets[l],
-            label_offsets[l],
-            labels[l] != NULL ? "true" : "false",
-            phys_cksum_ok[l] ? "true" : "false");
-        vz_nvlist_write_json(fp, nvls[l]);
+        vz_vdev_label_t *dst = &out->labels[l];
+        dst->index = (uint32_t)l;
+        dst->offset = label_offsets[l];
+        dst->readable = labels[l] != NULL ? 1 : 0;
+        dst->nvlist_checksum_valid = phys_cksum_ok[l] ? 1 : 0;
+        dst->nvlist = nvls[l];
+        nvls[l] = NULL;
 
-        fputs(",\"uberblocks\":[", fp);
-        if (labels[l] != NULL) {
-            boolean_t first_ub = B_TRUE;
+        if (labels[l] != NULL && ub_count > 0) {
+            uint32_t valid_ubs = 0;
             for (uint32_t s = 0; s < ub_count; s++) {
                 const char *slot_ptr = labels[l]->vl_uberblock + ((size_t)s << ub_shift);
                 const uberblock_t *ub = (const uberblock_t *)slot_ptr;
-                if (ub->ub_magic != UBERBLOCK_MAGIC)
-                    continue;
+                if (ub->ub_magic == UBERBLOCK_MAGIC)
+                    valid_ubs++;
+            }
 
-                uint64_t ub_off = vdev_label_offset(psize, l,
-                    offsetof(vdev_label_t, vl_uberblock) + ((uint64_t)s << ub_shift));
-                boolean_t cksum_ok = vz_verify_label_checksum(slot_ptr, ub_size, ub_off);
+            if (valid_ubs > 0) {
+                dst->uberblocks = calloc(valid_ubs, sizeof (vz_uberblock_t));
+                if (dst->uberblocks == NULL) {
+                    err = ENOMEM;
+                    goto cleanup;
+                }
 
-                vz_uberblock_t decoded;
-                vz_decode_uberblock(ub, s, 1, cksum_ok ? 1 : 0, &decoded);
+                uint32_t out_idx = 0;
+                for (uint32_t s = 0; s < ub_count; s++) {
+                    const char *slot_ptr = labels[l]->vl_uberblock + ((size_t)s << ub_shift);
+                    const uberblock_t *ub = (const uberblock_t *)slot_ptr;
+                    if (ub->ub_magic != UBERBLOCK_MAGIC)
+                        continue;
 
-                if (!first_ub) fputc(',', fp);
-                first_ub = B_FALSE;
-                vz_uberblock_write_json(fp, &decoded);
+                    uint64_t ub_off = vdev_label_offset(psize, l,
+                        offsetof(vdev_label_t, vl_uberblock) + ((uint64_t)s << ub_shift));
+                    boolean_t cksum_ok = vz_verify_label_checksum(slot_ptr, ub_size, ub_off);
+                    vz_decode_uberblock(ub, s, 1, cksum_ok ? 1 : 0,
+                        &dst->uberblocks[out_idx++]);
+                }
+                dst->uberblock_count = out_idx;
             }
         }
-        fputs("]}", fp);
     }
 
-    fputs("]}", fp);
-    fclose(fp);
-    *out_json = buf;
-    if (json_len != NULL)
-        *json_len = (int)len;
     err = 0;
 
 cleanup:
@@ -303,11 +308,15 @@ cleanup:
         close(fd);
     for (int l = 0; l < VDEV_LABELS; l++) {
         free(labels[l]);
-        nvlist_free(nvls[l]);
+        if (nvls[l] != NULL)
+            nvlist_free(nvls[l]);
     }
-    if (err != 0 && err_buf != NULL && err_buf[0] == '\0') {
-        vz_set_err(err_buf, err_buf_len, "failed reading labels from '%s': %s (%d)",
-            path, strerror(err), err);
+    if (err != 0) {
+        vz_labels_result_free(out);
+        if (err_buf != NULL && err_buf[0] == '\0') {
+            vz_set_err(err_buf, err_buf_len, "failed reading labels from '%s': %s (%d)",
+                path, strerror(err), err);
+        }
     }
     return (err);
 }

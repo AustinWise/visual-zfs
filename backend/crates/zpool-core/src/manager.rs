@@ -614,11 +614,10 @@ impl WorkerState {
         // 1. Scan configured image directories (and immediate subdirectories).
         for dir in self.expand_image_dirs() {
             if let Some(dir_str) = dir.to_str()
-                && let Ok(val) = discover_pools_raw(Some(dir_str), None)
-                && let Some(map) = val.as_object()
+                && let Ok(Some(nvl)) = discover_pools_raw(Some(dir_str), None)
             {
-                for name in map.keys() {
-                    candidates.entry(name.clone()).or_insert_with(|| {
+                for name in nvl.keys() {
+                    candidates.entry(name.to_owned()).or_insert_with(|| {
                         ("image_dir".to_string(), Some(dir_str.to_string()), None)
                     });
                 }
@@ -630,12 +629,10 @@ impl WorkerState {
             && cf.exists()
         {
             let cf_str = cf.to_string_lossy().into_owned();
-            if let Ok(val) = discover_pools_raw(None, Some(&cf_str))
-                && let Some(map) = val.as_object()
-            {
-                for name in map.keys() {
+            if let Ok(Some(nvl)) = discover_pools_raw(None, Some(&cf_str)) {
+                for name in nvl.keys() {
                     candidates
-                        .entry(name.clone())
+                        .entry(name.to_owned())
                         .or_insert_with(|| ("cachefile".to_string(), None, Some(cf_str.clone())));
                 }
             }
@@ -643,12 +640,11 @@ impl WorkerState {
 
         // 3. If host devices are allowed, scan default host pool locations.
         if self.config.allow_host_devices
-            && let Ok(val) = discover_pools_raw(None, None)
-            && let Some(map) = val.as_object()
+            && let Ok(Some(nvl)) = discover_pools_raw(None, None)
         {
-            for name in map.keys() {
+            for name in nvl.keys() {
                 candidates
-                    .entry(name.clone())
+                    .entry(name.to_owned())
                     .or_insert_with(|| ("host".to_string(), None, None));
             }
         }

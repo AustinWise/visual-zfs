@@ -46,16 +46,15 @@ fn zpool_err_to_http(err: ZpoolError) -> HttpError {
                 message,
             )
         }
-        ZpoolError::InitFailed(_)
-        | ZpoolError::Zpool { .. }
-        | ZpoolError::JsonParse(_)
-        | ZpoolError::WorkerClosed => HttpError {
-            status_code: ErrorStatusCode::INTERNAL_SERVER_ERROR,
-            error_code: Some("InternalError".to_string()),
-            external_message: message.clone(),
-            internal_message: message,
-            headers: None,
-        },
+        ZpoolError::InitFailed(_) | ZpoolError::Zpool { .. } | ZpoolError::WorkerClosed => {
+            HttpError {
+                status_code: ErrorStatusCode::INTERNAL_SERVER_ERROR,
+                error_code: Some("InternalError".to_string()),
+                external_message: message.clone(),
+                internal_message: message,
+                headers: None,
+            }
+        }
     }
 }
 
@@ -447,7 +446,9 @@ impl VisualZfsApi for ServerImpl {
             params.expected_cksum = Some(parse_checksum_str(raw_ck).map_err(zpool_err_to_http)?);
         }
         if let Some(bo) = body.byteorder.as_deref() {
-            params.byteorder_le = !bo.eq_ignore_ascii_case("BE");
+            let trimmed = bo.trim();
+            params.byteorder_le =
+                !trimmed.eq_ignore_ascii_case("BE") && !trimmed.eq_ignore_ascii_case("big-endian");
         }
         if let Some(g) = body.is_gang {
             params.is_gang = g;

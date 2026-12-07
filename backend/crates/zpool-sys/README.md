@@ -1,71 +1,63 @@
-
-### Why a Thin C Shim (`cc` crate) Instead of Pure `bindgen`
+### Why a Thin Structured C Shim (`cc` crate) + `bindgen`
 
 Rather than running `bindgen` directly across internal kernel-emulation headers
-(`sys/zfs_context.h`, `sys/spa_impl.h`, `sys/dnode.h`), `zpool-sys` will compile a small,
-purpose-built C shim (`csrc/vz_*.c`) via the `cc` crate and expose a narrow, stable C ABI
-to Rust:
+(`sys/zfs_context.h`, `sys/spa_impl.h`, `sys/dnode.h`) or compiling against them as C++
+(which fails due to C-only constructs in `sys/zap_impl.h` and `sys/dmu_objset.h` as well as
+`struct kernel_param {}` C vs. C++ ABI layout differences), `zpool-sys` compiles a small,
+purpose-built C shim (`csrc/vz_*.c`) via the `cc` crate and exposes a narrow, structured
+C ABI to Rust:
 
-1. **Macro-heavy on-disk decoding**: Decoding `blkptr_t`, DVAs, dnode bonuses, SA headers,
-   and directory entries relies heavily on OpenZFS C macros (`BP_GET_LSIZE`, `BP_GET_PSIZE`,
-   `BP_GET_ASIZE`, `BP_GET_TYPE`, `BP_GET_LEVEL`, `BP_GET_COMPRESS`, `BP_GET_CHECKSUM`,
-   `BP_GET_BIRTH`, `BP_IS_EMBEDDED`, `BP_IS_HOLE`, `DVA_GET_*`, `ZFS_DIRENT_OBJ`, `FTAG`)
-   that `bindgen` cannot translate.
-2. **Version resilience**: Internal `*_impl.h` structs embed locks, AVL trees, and
-   version-sensitive fields. Isolating field extraction inside C keeps the Rust FFI boundary
-   to clean POD structs and explicit ownership rules.
-3. **Direct correspondence to `zdb.c`**: Each C shim module can mirror well-tested patterns
-   in `third_party/zfs/cmd/zdb/zdb.c`.
+1. **Zero JSON or display formatting in C**: All `vz_*` functions pass typed `#[repr(C)]`
+   POD structs, caller-allocated slices, raw byte buffers, C callbacks, and opaque RAII
+   handles. Higher-level traversal, pagination, filtering, POSIX path resolution, and hex /
+   string formatting live in safe Rust (`crates/zpool-core`).
+2. **Direct `libnvpair` FFI**: `<sys/nvpair.h>` is a clean, public, ABI-stable C header, so
+   `build.rs` binds `nvlist_t` / `nvpair_t` directly via `bindgen`. `zpool-core` walks
+   `nvlist_t *` pointers directly into a typed Rust `NvList` / `NvValue` tree with zero
+   intermediate string serialization.
+3. **Macro-heavy on-disk decoding**: Decoding `blkptr_t`, DVAs, dnode bonuses, SA headers,
+   and space map entries relies heavily on OpenZFS C macros (`BP_GET_*`, `BP_IS_*`,
+   `DVA_GET_*`, `SA_GET_HDR`, `TOC_OFF`) that `bindgen` cannot translate directly.
+4. **Version & ABI resilience**: Internal `*_impl.h` structs embed locks, AVL trees, and
+   `-DZFS_DEBUG`-sensitive fields. Isolating field extraction inside C keeps the Rust FFI
+   boundary to clean POD structs, explicit lock/handle RAII pairs, and uniform ownership rules.
 
 ### `libzpool` Runtime & Safety Constraints
 
-Following `zdb.c`'s initialization sequence, the backend must obey several `libzpool`
+Following `zdb.c`'s initialization sequence, the backend obeys several `libzpool`
 constraints:
 
 - **Single global initialization**: Call `dmu_objset_register_type(DMU_OST_ZFS, ...)` and
   `kernel_init(SPA_MODE_READ)` once at process startup, and `kernel_fini()` on clean shutdown.
 - **Strictly read-only**: Always use `SPA_MODE_READ`; Visual ZFS never mutates pools.
+- **Matching refcount/lock tags**: Every `spa_config_enter`/`exit`, `dsl_pool_config_enter`/`exit`,
+  `dsl_dir_hold_obj`/`rele`, `dsl_dataset_hold_obj`/`rele`, and `dnode_hold`/`rele` pair uses
+  a shared static `const char[]` tag so `-DZFS_DEBUG` reference-tracking assertions remain
+  satisfied across enter/exit functions.
 - **Bounded memory & active-pool tolerance**: Mirror `zdb`'s tunables before `kernel_init`:
   - Cap ARC memory (`zfs_arc_min`, `zfs_arc_max`, e.g., 256 MiB configurable).
   - `reference_tracking_enable = B_FALSE` (avoid refcount tracking overhead).
   - `spa_load_verify_dryrun = B_TRUE` (allow opening active/live pools read-only).
   - `spa_mode_readable_spacemaps = B_TRUE` (enable space map inspection).
   - `ZFS_IMPORT_SKIP_MMP` when importing pools via `spa_import`.
-  - Optionally expose a "recovery / ignore asserts" mode (`libspl_set_assert_ok` +
-    `zfs_recover`, like `zdb -A`) so inspecting damaged pools does not `abort()` the server.
 - **Dedicated blocking execution**: `libzpool` calls perform synchronous disk I/O and hold
-  internal locks. The `axum`/`tokio` server will dispatch all `libzpool` work through a
-  dedicated worker / `spawn_blocking` layer guarded by a `PoolManager` so async tasks never
-  stall and pool open/close lifecycles remain synchronized.
-- **Pool discovery modes**:
-  1. **Image / directory mode** (equivalent to `zdb -e -p <dir>`): Discover and import
-     file-backed pools from configured directories via `zpool_find_config(&lpch, ...)` with
-     `libzpool_config_ops`. Enables safe, unprivileged development and automated testing.
-  2. **Cachefile / host device mode**: Inspect pools from `/etc/zfs/zpool.cache`, custom
-     cachefiles, or `/dev` (requires read permissions on underlying block devices).
-  3. **Standalone vdev label mode** (`zdb -l <dev>`): Read the 4 vdev labels and 128
-     uberblock slots from a device/image file without importing a pool.
+  internal locks. The Dropshot/`tokio` server dispatches all `libzpool` work through a
+  dedicated worker thread guarded by `PoolManager` so async tasks never stall and pool
+  open/close lifecycles remain synchronized.
 
 ### Include Paths, Libraries, and ABI Flags
 
-On this machine (OpenZFS 2.4.1), the internal ZFS headers used by `zdb`
-(`sys/zfs_context.h`, `sys/spa_impl.h`, `sys/dmu.h`, `sys/dmu_objset.h`, `sys/vdev_impl.h`,
-`sys/metaslab_impl.h`, `sys/zap_impl.h`, `sys/dsl_*.h`, `sys/blkptr.h`, `libzdb.h`, etc.)
-are installed under `/usr/include/libzfs` and `/usr/include/libspl`.
+`build.rs` in `crates/zpool-sys` discovers build flags via `pkg-config` (`libzfs_core`)
+with fallback/override environment variables (`ZFS_INCLUDE_DIR`, `SPL_INCLUDE_DIR`):
 
-`build.rs` in `crates/zpool-sys` will discover build flags via `pkg-config` (`libzfs_core`)
-with fallback/override environment variables (e.g. `ZFS_INCLUDE_DIR`):
-
-- **Include flags** (from `pkg-config --cflags libzfs_core`):
-  `-I/usr/include/libzfs -I/usr/include/libspl -I/usr/include/blkid -I/usr/include/uuid -I/usr/include/tirpc`
+- **Include flags** (passed to both `cc::Build` and `bindgen::Builder`):
+  `-I/usr/include/libzfs -I/usr/include/libspl` (plus vendored `third_party/zfs/include` fallback).
 - **Libraries to link** (matching OpenZFS `cmd/zdb/Makefile.am`):
-  `-lzpool -lzfs_core -lnvpair` (plus `-lcrypto` if needed later).
+  `-lzpool -lzfs_core -lnvpair`
   - *Note*: Avoid linking `-lzfs` alongside `-lzpool` to prevent symbol collisions, as both
     embed `libzutil` helpers (`zpool_read_label`, `zpool_search_import`, `zpool_find_config`).
 - **Critical ABI Requirement (`ZFS_DEBUG`)**:
-  OpenZFS builds `libzpool` with `LIBZPOOL_CPPFLAGS = -DDEBUG -UNDEBUG -DZFS_DEBUG`
-  (confirmed on this host by exported `zfs_refcount_add` and `reference_tracking_enable`
-  symbols in `libzpool.so`). Any C shim or header parsing **must** compile with
+  OpenZFS builds `libzpool` with `LIBZPOOL_CPPFLAGS = -DDEBUG -UNDEBUG -DZFS_DEBUG`.
+  Any C shim touching internal `libzpool` headers **must** compile with
   `-DDEBUG -UNDEBUG -DZFS_DEBUG`; omitting these flags changes struct layouts such as
-  `zfs_refcount_t` inside `spa_t`, `vdev_t`, `dmu_objset_t`, and `dnode_t`, causing silent
-  ABI corruption and crashes.
+  `zfs_refcount_t` inside `spa_t`, `vdev_t`, `dmu_objset_t`, and `dnode_t`.

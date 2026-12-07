@@ -23,9 +23,6 @@ pub enum ZpoolError {
     #[error("libzpool error (errno {code}): {message}")]
     Zpool { code: i32, message: String },
 
-    #[error("failed to parse JSON from C shim: {0}")]
-    JsonParse(#[from] serde_json::Error),
-
     #[error("libzpool worker thread shut down unexpectedly")]
     WorkerClosed,
 }

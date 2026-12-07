@@ -47,12 +47,12 @@ like to improve:
 
 * Some of the GUI components are used on multiple screens. I need to make the UI
   more coherent and less redundant.
-* Investigate way there is so much `fprintf`-ing of JSON in the `zpool-sys` crate.
-  Ideally all of the JSON serialization would be taken care of at the Rust layer.
 * The way System Attributes (SA, the thing that contains things like mode a ctime for files)
   is decoded and displayed in the GUI is gross. A bunch of properties are hard-coded.
   Instead it should have a more generic way of expressing properties,
   just like the underlying SA format supports.
+* The `BlockReadBody` struct defines byte order as an `Option<string>`. This should
+  use a `bool` instead.
 * Improve the binary size and compile time of the server crate. One thing I noticed
   is the `dropshot` crate lakes a way to turn of `rustls` support. There are probably
   other features in that crate that can be made optional.

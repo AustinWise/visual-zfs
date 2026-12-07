@@ -1,6 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+
+use crate::nvlist::{NvList, any_json_schema};
 
 /// Decoded Data Virtual Address (DVA) inside a `blkptr_t`.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -77,7 +78,8 @@ pub struct PoolSummary {
     pub max_ashift: u64,
     pub uberblock: UberblockInfo,
     pub features_for_read: Vec<String>,
-    pub config: Value,
+    #[schemars(schema_with = "any_json_schema")]
+    pub config: Option<NvList>,
 }
 
 /// A ZFS pool loaded at startup, returned by `GET /api/v1/pools`.
@@ -93,7 +95,8 @@ pub struct DiscoveredPool {
     pub source: String,
     pub search_dir: Option<String>,
     pub cachefile: Option<String>,
-    pub config: Value,
+    #[schemars(schema_with = "any_json_schema")]
+    pub config: Option<NvList>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -146,7 +149,8 @@ pub struct VdevTreeResponse {
     pub root: Option<VdevNode>,
     pub spares: Vec<VdevNode>,
     pub l2cache: Vec<VdevNode>,
-    pub config: Value,
+    #[schemars(schema_with = "any_json_schema")]
+    pub config: Option<NvList>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -156,7 +160,8 @@ pub struct VdevLabelInfo {
     pub offset_hex: String,
     pub readable: bool,
     pub nvlist_checksum_valid: bool,
-    pub nvlist: Value,
+    #[schemars(schema_with = "any_json_schema")]
+    pub nvlist: Option<NvList>,
     pub uberblocks: Vec<UberblockInfo>,
 }
 
@@ -591,7 +596,7 @@ pub enum ObjectPayload {
     PackedNvlist {
         packed_size: String,
         error: Option<String>,
-        value: Option<Value>,
+        value: Option<NvList>,
     },
     Bpobj {
         has_header: bool,
