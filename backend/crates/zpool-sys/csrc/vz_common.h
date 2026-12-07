@@ -109,6 +109,7 @@ int vz_discover_pools_json(
     const char *search_dir,
     const char *cachefile,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len
 );
@@ -139,6 +140,7 @@ int vz_spa_get_summary(
     vz_spa_t *spa,
     vz_pool_info_t *out,
     char **out_config_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len
 );
@@ -150,6 +152,7 @@ int vz_spa_get_summary(
 int vz_spa_get_vdev_tree_json(
     vz_spa_t *spa,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len
 );
@@ -162,6 +165,7 @@ int vz_spa_get_vdev_tree_json(
 int vz_read_labels_json(
     const char *path,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len
 );
@@ -174,6 +178,7 @@ int vz_read_labels_json(
 int vz_spa_get_datasets_json(
     vz_spa_t *spa,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len
 );
@@ -193,6 +198,7 @@ int vz_objset_list_objects_json(
     uint32_t limit,
     const char *type_filter,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len
 );
@@ -207,6 +213,7 @@ int vz_objset_get_object_json(
     uint64_t objset_id,
     uint64_t obj_id,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len
 );
@@ -221,6 +228,7 @@ int vz_objset_resolve_path_json(
     uint64_t objset_id,
     const char *posix_path,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len
 );
@@ -243,6 +251,7 @@ int vz_objset_get_blocks_json(
     uint32_t limit,
     uint8_t include_holes,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len
 );
@@ -285,6 +294,7 @@ int vz_block_read_object_json(
     uint64_t view_offset,
     uint64_t view_len,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len
 );
@@ -300,6 +310,7 @@ int vz_block_read_dva_json(
     const char *vdev_spec,
     const vz_block_read_dva_opts_t *opts,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len
 );
@@ -314,6 +325,7 @@ int vz_spa_get_vdev_metaslabs_json(
     vz_spa_t *spa,
     uint64_t vdev_id,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len
 );
@@ -348,6 +360,7 @@ int vz_spa_get_metaslab_spacemap_json(
     uint64_t ms_id,
     const vz_spacemap_query_t *query,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len
 );
@@ -360,6 +373,7 @@ int vz_spa_get_metaslab_spacemap_json(
 int vz_spa_get_log_spacemaps_json(
     vz_spa_t *spa,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len
 );
@@ -374,6 +388,7 @@ int vz_spa_get_log_spacemap_entries_json(
     uint64_t sm_obj,
     const vz_spacemap_query_t *query,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len
 );

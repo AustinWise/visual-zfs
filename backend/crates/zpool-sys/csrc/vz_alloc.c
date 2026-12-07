@@ -306,6 +306,7 @@ vz_spa_get_vdev_metaslabs_json(
     vz_spa_t *handle,
     uint64_t vdev_id,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len)
 {
@@ -314,6 +315,8 @@ vz_spa_get_vdev_metaslabs_json(
         return (EINVAL);
     }
     *out_json = NULL;
+    if (json_len != NULL)
+        *json_len = 0;
 
     spa_t *spa = handle->spa;
     vdev_t *rvd = spa->spa_root_vdev;
@@ -480,6 +483,8 @@ vz_spa_get_vdev_metaslabs_json(
 
     fclose(fp);
     *out_json = buf;
+    if (json_len != NULL)
+        *json_len = (int)len;
     return (0);
 }
 
@@ -805,6 +810,7 @@ vz_spa_get_metaslab_spacemap_json(
     uint64_t ms_id,
     const vz_spacemap_query_t *query_in,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len)
 {
@@ -813,6 +819,8 @@ vz_spa_get_metaslab_spacemap_json(
         return (EINVAL);
     }
     *out_json = NULL;
+    if (json_len != NULL)
+        *json_len = 0;
 
     spa_t *spa = handle->spa;
     vdev_t *rvd = spa->spa_root_vdev;
@@ -926,6 +934,8 @@ vz_spa_get_metaslab_spacemap_json(
     fclose(fp);
     free(ctx.entries);
     *out_json = buf;
+    if (json_len != NULL)
+        *json_len = (int)len;
     return (0);
 }
 
@@ -933,6 +943,7 @@ int
 vz_spa_get_log_spacemaps_json(
     vz_spa_t *handle,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len)
 {
@@ -941,6 +952,8 @@ vz_spa_get_log_spacemaps_json(
         return (EINVAL);
     }
     *out_json = NULL;
+    if (json_len != NULL)
+        *json_len = 0;
 
     spa_t *spa = handle->spa;
     boolean_t active = spa_feature_is_active(spa, SPA_FEATURE_LOG_SPACEMAP);
@@ -971,6 +984,8 @@ vz_spa_get_log_spacemaps_json(
 
     fclose(fp);
     *out_json = buf;
+    if (json_len != NULL)
+        *json_len = (int)len;
     return (0);
 }
 
@@ -980,6 +995,7 @@ vz_spa_get_log_spacemap_entries_json(
     uint64_t sm_obj,
     const vz_spacemap_query_t *query_in,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len)
 {
@@ -988,6 +1004,8 @@ vz_spa_get_log_spacemap_entries_json(
         return (EINVAL);
     }
     *out_json = NULL;
+    if (json_len != NULL)
+        *json_len = 0;
 
     spa_t *spa = handle->spa;
     if (!spa_feature_is_active(spa, SPA_FEATURE_LOG_SPACEMAP)) {
@@ -1086,5 +1104,7 @@ vz_spa_get_log_spacemap_entries_json(
     fclose(fp);
     free(ctx.entries);
     *out_json = buf;
+    if (json_len != NULL)
+        *json_len = (int)len;
     return (0);
 }

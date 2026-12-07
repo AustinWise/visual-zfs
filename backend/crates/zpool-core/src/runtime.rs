@@ -1,4 +1,4 @@
-use std::ffi::{CStr, CString, c_char};
+use std::ffi::{CStr, CString, c_char, c_int};
 use std::ptr;
 
 use serde_json::Value;
@@ -94,6 +94,7 @@ impl SpaHandle {
     pub fn summary(&self) -> Result<PoolSummary, ZpoolError> {
         let mut raw = vz_pool_info_t::default();
         let mut cfg_ptr: *mut c_char = ptr::null_mut();
+        let mut cfg_len: c_int = 0;
         let mut err_buf = [0i8; 512];
 
         let rc = unsafe {
@@ -101,6 +102,7 @@ impl SpaHandle {
                 self.ptr,
                 &mut raw,
                 &mut cfg_ptr,
+                &mut cfg_len,
                 err_buf.as_mut_ptr(),
                 err_buf.len(),
             )
@@ -114,7 +116,7 @@ impl SpaHandle {
         }
 
         let config: Value = if !cfg_ptr.is_null() {
-            let json_str = take_c_string(cfg_ptr);
+            let json_str = take_c_string(cfg_ptr, cfg_len);
             serde_json::from_str(&json_str)?
         } else {
             Value::Null
@@ -150,10 +152,17 @@ impl SpaHandle {
 
     pub fn vdev_tree(&self) -> Result<VdevTreeResponse, ZpoolError> {
         let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut json_len: c_int = 0;
         let mut err_buf = [0i8; 512];
 
         let rc = unsafe {
-            vz_spa_get_vdev_tree_json(self.ptr, &mut json_ptr, err_buf.as_mut_ptr(), err_buf.len())
+            vz_spa_get_vdev_tree_json(
+                self.ptr,
+                &mut json_ptr,
+                &mut json_len,
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
         };
 
         if rc != 0 {
@@ -163,17 +172,24 @@ impl SpaHandle {
             return Err(map_errno(rc, "vdevs", &err_buf, false));
         }
 
-        let json_str = take_c_string(json_ptr);
+        let json_str = take_c_string(json_ptr, json_len);
         let parsed: VdevTreeResponse = serde_json::from_str(&json_str)?;
         Ok(parsed)
     }
 
     pub fn datasets(&self) -> Result<PoolDatasetsResponse, ZpoolError> {
         let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut json_len: c_int = 0;
         let mut err_buf = [0i8; 512];
 
         let rc = unsafe {
-            vz_spa_get_datasets_json(self.ptr, &mut json_ptr, err_buf.as_mut_ptr(), err_buf.len())
+            vz_spa_get_datasets_json(
+                self.ptr,
+                &mut json_ptr,
+                &mut json_len,
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
         };
 
         if rc != 0 {
@@ -183,7 +199,7 @@ impl SpaHandle {
             return Err(map_errno(rc, "datasets", &err_buf, false));
         }
 
-        let json_str = take_c_string(json_ptr);
+        let json_str = take_c_string(json_ptr, json_len);
         Ok(serde_json::from_str(&json_str)?)
     }
 
@@ -196,6 +212,7 @@ impl SpaHandle {
     ) -> Result<ObjectListResponse, ZpoolError> {
         let c_filter = opt_cstring(type_filter)?;
         let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut json_len: c_int = 0;
         let mut err_buf = [0i8; 512];
 
         let rc = unsafe {
@@ -207,6 +224,7 @@ impl SpaHandle {
                 limit,
                 c_filter.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
                 &mut json_ptr,
+                &mut json_len,
                 err_buf.as_mut_ptr(),
                 err_buf.len(),
             )
@@ -224,7 +242,7 @@ impl SpaHandle {
             ));
         }
 
-        let json_str = take_c_string(json_ptr);
+        let json_str = take_c_string(json_ptr, json_len);
         Ok(serde_json::from_str(&json_str)?)
     }
 
@@ -234,6 +252,7 @@ impl SpaHandle {
         obj_id: u64,
     ) -> Result<ObjectDetailResponse, ZpoolError> {
         let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut json_len: c_int = 0;
         let mut err_buf = [0i8; 512];
 
         let rc = unsafe {
@@ -242,6 +261,7 @@ impl SpaHandle {
                 objset_id,
                 obj_id,
                 &mut json_ptr,
+                &mut json_len,
                 err_buf.as_mut_ptr(),
                 err_buf.len(),
             )
@@ -259,7 +279,7 @@ impl SpaHandle {
             ));
         }
 
-        let json_str = take_c_string(json_ptr);
+        let json_str = take_c_string(json_ptr, json_len);
         Ok(serde_json::from_str(&json_str)?)
     }
 
@@ -270,6 +290,7 @@ impl SpaHandle {
     ) -> Result<PathResolveResponse, ZpoolError> {
         let c_path = to_cstring(posix_path)?;
         let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut json_len: c_int = 0;
         let mut err_buf = [0i8; 512];
 
         let rc = unsafe {
@@ -278,6 +299,7 @@ impl SpaHandle {
                 objset_id,
                 c_path.as_ptr(),
                 &mut json_ptr,
+                &mut json_len,
                 err_buf.as_mut_ptr(),
                 err_buf.len(),
             )
@@ -290,7 +312,7 @@ impl SpaHandle {
             return Err(map_errno(rc, posix_path, &err_buf, false));
         }
 
-        let json_str = take_c_string(json_ptr);
+        let json_str = take_c_string(json_ptr, json_len);
         Ok(serde_json::from_str(&json_str)?)
     }
 
@@ -305,6 +327,7 @@ impl SpaHandle {
         include_holes: bool,
     ) -> Result<ObjectBlocksResponse, ZpoolError> {
         let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut json_len: c_int = 0;
         let mut err_buf = [0i8; 512];
         let (has_parent, parent_level, parent_blkid) = match parent {
             Some((lvl, bid)) => (1u8, lvl, bid),
@@ -323,6 +346,7 @@ impl SpaHandle {
                 limit,
                 u8::from(include_holes),
                 &mut json_ptr,
+                &mut json_len,
                 err_buf.as_mut_ptr(),
                 err_buf.len(),
             )
@@ -340,7 +364,7 @@ impl SpaHandle {
             ));
         }
 
-        let json_str = take_c_string(json_ptr);
+        let json_str = take_c_string(json_ptr, json_len);
         Ok(serde_json::from_str(&json_str)?)
     }
 
@@ -349,6 +373,7 @@ impl SpaHandle {
         params: &ReadObjectBlockParams,
     ) -> Result<BlockReadResponse, ZpoolError> {
         let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut json_len: c_int = 0;
         let mut err_buf = [0i8; 512];
 
         let rc = unsafe {
@@ -363,6 +388,7 @@ impl SpaHandle {
                 params.view_offset,
                 params.view_len,
                 &mut json_ptr,
+                &mut json_len,
                 err_buf.as_mut_ptr(),
                 err_buf.len(),
             )
@@ -383,7 +409,7 @@ impl SpaHandle {
             ));
         }
 
-        let json_str = take_c_string(json_ptr);
+        let json_str = take_c_string(json_ptr, json_len);
         Ok(serde_json::from_str(&json_str)?)
     }
 
@@ -414,6 +440,7 @@ impl SpaHandle {
         };
 
         let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut json_len: c_int = 0;
         let mut err_buf = [0i8; 512];
 
         let rc = unsafe {
@@ -422,6 +449,7 @@ impl SpaHandle {
                 c_vdev.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
                 &raw_opts as *const vz_block_read_dva_opts_t,
                 &mut json_ptr,
+                &mut json_len,
                 err_buf.as_mut_ptr(),
                 err_buf.len(),
             )
@@ -443,12 +471,13 @@ impl SpaHandle {
             ));
         }
 
-        let json_str = take_c_string(json_ptr);
+        let json_str = take_c_string(json_ptr, json_len);
         Ok(serde_json::from_str(&json_str)?)
     }
 
     pub fn vdev_metaslabs(&self, vdev_id: u64) -> Result<VdevMetaslabsResponse, ZpoolError> {
         let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut json_len: c_int = 0;
         let mut err_buf = [0i8; 512];
 
         let rc = unsafe {
@@ -456,6 +485,7 @@ impl SpaHandle {
                 self.ptr,
                 vdev_id,
                 &mut json_ptr,
+                &mut json_len,
                 err_buf.as_mut_ptr(),
                 err_buf.len(),
             )
@@ -468,7 +498,7 @@ impl SpaHandle {
             return Err(map_errno(rc, &format!("vdev {vdev_id}"), &err_buf, false));
         }
 
-        let json_str = take_c_string(json_ptr);
+        let json_str = take_c_string(json_ptr, json_len);
         Ok(serde_json::from_str(&json_str)?)
     }
 
@@ -480,6 +510,7 @@ impl SpaHandle {
     ) -> Result<MetaslabSpacemapResponse, ZpoolError> {
         let raw_query = build_spacemap_query(params)?;
         let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut json_len: c_int = 0;
         let mut err_buf = [0i8; 512];
 
         let rc = unsafe {
@@ -489,6 +520,7 @@ impl SpaHandle {
                 ms_id,
                 &raw_query as *const vz_spacemap_query_t,
                 &mut json_ptr,
+                &mut json_len,
                 err_buf.as_mut_ptr(),
                 err_buf.len(),
             )
@@ -506,18 +538,20 @@ impl SpaHandle {
             ));
         }
 
-        let json_str = take_c_string(json_ptr);
+        let json_str = take_c_string(json_ptr, json_len);
         Ok(serde_json::from_str(&json_str)?)
     }
 
     pub fn log_spacemaps(&self) -> Result<PoolLogSpacemapsResponse, ZpoolError> {
         let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut json_len: c_int = 0;
         let mut err_buf = [0i8; 512];
 
         let rc = unsafe {
             vz_spa_get_log_spacemaps_json(
                 self.ptr,
                 &mut json_ptr,
+                &mut json_len,
                 err_buf.as_mut_ptr(),
                 err_buf.len(),
             )
@@ -530,7 +564,7 @@ impl SpaHandle {
             return Err(map_errno(rc, "log_spacemaps", &err_buf, false));
         }
 
-        let json_str = take_c_string(json_ptr);
+        let json_str = take_c_string(json_ptr, json_len);
         Ok(serde_json::from_str(&json_str)?)
     }
 
@@ -541,6 +575,7 @@ impl SpaHandle {
     ) -> Result<LogSpacemapEntriesResponse, ZpoolError> {
         let raw_query = build_spacemap_query(params)?;
         let mut json_ptr: *mut c_char = ptr::null_mut();
+        let mut json_len: c_int = 0;
         let mut err_buf = [0i8; 512];
 
         let rc = unsafe {
@@ -549,6 +584,7 @@ impl SpaHandle {
                 sm_obj,
                 &raw_query as *const vz_spacemap_query_t,
                 &mut json_ptr,
+                &mut json_len,
                 err_buf.as_mut_ptr(),
                 err_buf.len(),
             )
@@ -566,7 +602,7 @@ impl SpaHandle {
             ));
         }
 
-        let json_str = take_c_string(json_ptr);
+        let json_str = take_c_string(json_ptr, json_len);
         Ok(serde_json::from_str(&json_str)?)
     }
 }
@@ -626,6 +662,7 @@ pub(crate) fn discover_pools_raw(
     let c_search = opt_cstring(search_dir)?;
     let c_cache = opt_cstring(cachefile)?;
     let mut json_ptr: *mut c_char = ptr::null_mut();
+    let mut json_len: c_int = 0;
     let mut err_buf = [0i8; 512];
 
     let rc = unsafe {
@@ -633,6 +670,7 @@ pub(crate) fn discover_pools_raw(
             c_search.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
             c_cache.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
             &mut json_ptr,
+            &mut json_len,
             err_buf.as_mut_ptr(),
             err_buf.len(),
         )
@@ -645,19 +683,21 @@ pub(crate) fn discover_pools_raw(
         return Err(map_errno(rc, "discover", &err_buf, false));
     }
 
-    let json_str = take_c_string(json_ptr);
+    let json_str = take_c_string(json_ptr, json_len);
     Ok(serde_json::from_str(&json_str)?)
 }
 
 pub(crate) fn read_labels_raw(path: &str) -> Result<LabelInspection, ZpoolError> {
     let c_path = to_cstring(path)?;
     let mut json_ptr: *mut c_char = ptr::null_mut();
+    let mut json_len: c_int = 0;
     let mut err_buf = [0i8; 512];
 
     let rc = unsafe {
         vz_read_labels_json(
             c_path.as_ptr(),
             &mut json_ptr,
+            &mut json_len,
             err_buf.as_mut_ptr(),
             err_buf.len(),
         )
@@ -670,7 +710,7 @@ pub(crate) fn read_labels_raw(path: &str) -> Result<LabelInspection, ZpoolError>
         return Err(map_errno(rc, path, &err_buf, false));
     }
 
-    let json_str = take_c_string(json_ptr);
+    let json_str = take_c_string(json_ptr, json_len);
     Ok(serde_json::from_str(&json_str)?)
 }
 
@@ -691,13 +731,17 @@ fn c_buf_to_string(buf: &[c_char]) -> String {
         .into_owned()
 }
 
-fn take_c_string(ptr: *mut c_char) -> String {
+fn take_c_string(ptr: *mut c_char, len: c_int) -> String {
+    assert!(len >= 0);
     if ptr.is_null() {
         return String::new();
     }
-    let s = unsafe { CStr::from_ptr(ptr) }
-        .to_string_lossy()
-        .into_owned();
+    let s = if len > 0 {
+        let bytes = unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), len as usize) };
+        String::from_utf8_lossy(bytes).into_owned()
+    } else {
+        String::new()
+    };
     unsafe { vz_free_str(ptr) };
     s
 }

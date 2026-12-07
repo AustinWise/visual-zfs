@@ -139,6 +139,7 @@ int
 vz_read_labels_json(
     const char *path,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len)
 {
@@ -147,6 +148,8 @@ vz_read_labels_json(
         return (EINVAL);
     }
     *out_json = NULL;
+    if (json_len != NULL)
+        *json_len = 0;
 
     int fd = open(path, O_RDONLY);
     if (fd < 0) {
@@ -291,6 +294,8 @@ vz_read_labels_json(
     fputs("]}", fp);
     fclose(fp);
     *out_json = buf;
+    if (json_len != NULL)
+        *json_len = (int)len;
     err = 0;
 
 cleanup:

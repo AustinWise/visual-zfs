@@ -81,6 +81,7 @@ vz_discover_pools_json(
     const char *search_dir,
     const char *cachefile,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len)
 {
@@ -93,6 +94,8 @@ vz_discover_pools_json(
         return (EINVAL);
     }
     *out_json = NULL;
+    if (json_len != NULL)
+        *json_len = 0;
 
     importargs_t args;
     memset(&args, 0, sizeof (args));
@@ -129,10 +132,13 @@ vz_discover_pools_json(
             vz_set_err(err_buf, err_buf_len, "out of memory");
             return (ENOMEM);
         }
+        if (json_len != NULL)
+            *json_len = 2;
         return (0);
     }
 
-    char *json = vz_nvlist_to_json(pools);
+    int len = 0;
+    char *json = vz_nvlist_to_json(pools, &len);
     nvlist_free(pools);
 
     if (json == NULL) {
@@ -141,6 +147,8 @@ vz_discover_pools_json(
     }
 
     *out_json = json;
+    if (json_len != NULL)
+        *json_len = len;
     return (0);
 }
 
@@ -260,6 +268,7 @@ vz_spa_get_summary(
     vz_spa_t *handle,
     vz_pool_info_t *out,
     char **out_config_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len)
 {
@@ -272,6 +281,8 @@ vz_spa_get_summary(
     memset(out, 0, sizeof (*out));
     if (out_config_json != NULL)
         *out_config_json = NULL;
+    if (json_len != NULL)
+        *json_len = 0;
 
     spa_config_enter(spa, SCL_CONFIG, FTAG, RW_READER);
 
@@ -294,10 +305,10 @@ vz_spa_get_summary(
     if (out_config_json != NULL) {
         nvlist_t *cfg = spa_config_generate(spa, NULL, -1ULL, B_TRUE);
         if (cfg != NULL) {
-            *out_config_json = vz_nvlist_to_json(cfg);
+            *out_config_json = vz_nvlist_to_json(cfg, json_len);
             nvlist_free(cfg);
         } else if (spa->spa_config != NULL) {
-            *out_config_json = vz_nvlist_to_json(spa->spa_config);
+            *out_config_json = vz_nvlist_to_json(spa->spa_config, json_len);
         }
     }
 
@@ -424,6 +435,7 @@ int
 vz_spa_get_vdev_tree_json(
     vz_spa_t *handle,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len)
 {
@@ -432,6 +444,8 @@ vz_spa_get_vdev_tree_json(
         return (EINVAL);
     }
     *out_json = NULL;
+    if (json_len != NULL)
+        *json_len = 0;
 
     spa_t *spa = handle->spa;
     char *buf = NULL;
@@ -481,5 +495,7 @@ vz_spa_get_vdev_tree_json(
     fclose(fp);
 
     *out_json = buf;
+    if (json_len != NULL)
+        *json_len = (int)len;
     return (0);
 }

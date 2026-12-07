@@ -202,6 +202,7 @@ vz_objset_get_blocks_json(
     uint32_t limit,
     uint8_t include_holes,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len)
 {
@@ -210,6 +211,8 @@ vz_objset_get_blocks_json(
         return (EINVAL);
     }
     *out_json = NULL;
+    if (json_len != NULL)
+        *json_len = 0;
 
     if (limit == 0)
         limit = 256;
@@ -469,6 +472,8 @@ vz_objset_get_blocks_json(
     vz_close_objset(&osh);
 
     *out_json = buf;
+    if (json_len != NULL)
+        *json_len = (int)len;
     return (0);
 }
 
@@ -749,6 +754,7 @@ vz_block_read_object_json(
     uint64_t view_offset,
     uint64_t view_len,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len)
 {
@@ -757,6 +763,8 @@ vz_block_read_object_json(
         return (EINVAL);
     }
     *out_json = NULL;
+    if (json_len != NULL)
+        *json_len = 0;
 
     if (view_len == 0)
         view_len = VZ_DEFAULT_VIEW_LEN;
@@ -1074,6 +1082,8 @@ vz_block_read_object_json(
     free(dec_buf);
 
     *out_json = out_buf;
+    if (json_len != NULL)
+        *json_len = (int)out_len;
     return (0);
 }
 
@@ -1083,6 +1093,7 @@ vz_block_read_dva_json(
     const char *vdev_spec,
     const vz_block_read_dva_opts_t *opts,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len)
 {
@@ -1091,6 +1102,8 @@ vz_block_read_dva_json(
         return (EINVAL);
     }
     *out_json = NULL;
+    if (json_len != NULL)
+        *json_len = 0;
 
     uint64_t offset = opts->offset;
     uint64_t psize = opts->psize;
@@ -1407,5 +1420,7 @@ vz_block_read_dva_json(
     free(dec_buf);
 
     *out_json = out_buf;
+    if (json_len != NULL)
+        *json_len = (int)out_len;
     return (0);
 }

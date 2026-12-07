@@ -37,7 +37,7 @@ void vz_set_err(char *err_buf, size_t err_buf_len, const char *fmt, ...);
 void vz_json_write_escaped_str(FILE *fp, const char *s);
 void vz_json_write_hex_str(FILE *fp, const uint8_t *data, size_t len);
 void vz_nvlist_write_json(FILE *fp, nvlist_t *nvl);
-char *vz_nvlist_to_json(nvlist_t *nvl);
+char *vz_nvlist_to_json(nvlist_t *nvl, int *out_len);
 
 const char *vz_ot_name(dmu_object_type_t type);
 const char *vz_ost_name(dmu_objset_type_t type);

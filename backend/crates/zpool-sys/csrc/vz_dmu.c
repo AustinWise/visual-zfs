@@ -2290,6 +2290,7 @@ vz_objset_list_objects_json(
     uint32_t limit,
     const char *type_filter,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len)
 {
@@ -2298,6 +2299,8 @@ vz_objset_list_objects_json(
         return (EINVAL);
     }
     *out_json = NULL;
+    if (json_len != NULL)
+        *json_len = 0;
 
     if (limit == 0)
         limit = 100;
@@ -2416,6 +2419,8 @@ vz_objset_list_objects_json(
     vz_close_objset(&osh);
 
     *out_json = buf;
+    if (json_len != NULL)
+        *json_len = (int)len;
     return (0);
 }
 
@@ -2425,6 +2430,7 @@ vz_objset_get_object_json(
     uint64_t objset_id,
     uint64_t obj_id,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len)
 {
@@ -2433,6 +2439,8 @@ vz_objset_get_object_json(
         return (EINVAL);
     }
     *out_json = NULL;
+    if (json_len != NULL)
+        *json_len = 0;
 
     vz_os_handle_t osh;
     int err = vz_open_objset(handle->spa, objset_id, &osh, err_buf, err_buf_len);
@@ -2465,6 +2473,8 @@ vz_objset_get_object_json(
     vz_close_objset(&osh);
 
     *out_json = buf;
+    if (json_len != NULL)
+        *json_len = (int)len;
     return (0);
 }
 
@@ -2481,6 +2491,7 @@ vz_objset_resolve_path_json(
     uint64_t objset_id,
     const char *posix_path,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len)
 {
@@ -2489,6 +2500,8 @@ vz_objset_resolve_path_json(
         return (EINVAL);
     }
     *out_json = NULL;
+    if (json_len != NULL)
+        *json_len = 0;
 
     vz_os_handle_t osh;
     int err = vz_open_objset(handle->spa, objset_id, &osh, err_buf, err_buf_len);
@@ -2677,6 +2690,8 @@ vz_objset_resolve_path_json(
     vz_close_objset(&osh);
 
     *out_json = buf;
+    if (json_len != NULL)
+        *json_len = (int)len;
     return (0);
 
 fail:

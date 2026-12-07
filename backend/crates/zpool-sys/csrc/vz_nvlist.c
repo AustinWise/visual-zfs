@@ -369,7 +369,7 @@ vz_nvlist_write_json(FILE *fp, nvlist_t *nvl)
 }
 
 char *
-vz_nvlist_to_json(nvlist_t *nvl)
+vz_nvlist_to_json(nvlist_t *nvl, int *out_len)
 {
     char *buf = NULL;
     size_t len = 0;
@@ -379,6 +379,8 @@ vz_nvlist_to_json(nvlist_t *nvl)
 
     vz_nvlist_write_json(fp, nvl);
     fclose(fp);
+    if (out_len != NULL)
+        *out_len = (int)len;
     return (buf);
 }
 

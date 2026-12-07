@@ -506,6 +506,7 @@ int
 vz_spa_get_datasets_json(
     vz_spa_t *handle,
     char **out_json,
+    int *json_len,
     char *err_buf,
     size_t err_buf_len)
 {
@@ -514,6 +515,8 @@ vz_spa_get_datasets_json(
         return (EINVAL);
     }
     *out_json = NULL;
+    if (json_len != NULL)
+        *json_len = 0;
 
     spa_t *spa = handle->spa;
     dsl_pool_t *dp = spa_get_dsl(spa);
@@ -594,5 +597,7 @@ vz_spa_get_datasets_json(
     fclose(fp);
 
     *out_json = buf;
+    if (json_len != NULL)
+        *json_len = (int)len;
     return (0);
 }
